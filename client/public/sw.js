@@ -3,7 +3,7 @@
 // "network-first" mit Fallback auf den Cache, damit zuletzt geladene Daten auch
 // ohne Verbindung sichtbar bleiben.
 // Version erhoehen, wenn sich die App-Shell aendert (alte Caches werden geloescht).
-const CACHE = 'stars-shell-v2';
+const CACHE = 'stars-shell-v3';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
