@@ -119,7 +119,7 @@ export function ensureEemCases2026() {
       }
       for (const a of admins) {
         db.prepare(
-          `INSERT INTO notifications (user_id, type, title, body, link, created_at) VALUES (?, 'system', 'Neue Intro-Anfrage', ?, ?, datetime('now', '-2 days'))`
+          `INSERT INTO notifications (user_id, type, title, body, link, created_at) VALUES (?, 'system', 'New intro request', ?, ?, datetime('now', '-2 days'))`
         ).run(a.id, `${c.name}: ${c.intro.target}`, `/network?focus=${introId}`);
       }
     });

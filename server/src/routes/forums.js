@@ -48,7 +48,7 @@ router.post('/:id/threads', authRequired, (req, res) => {
   // Neue Frage im allgemeinen Forum: das stars-Team erfaehrt davon und kann antworten.
   if (forum.slug === 'general') {
     for (const a of db.prepare(`SELECT id FROM users WHERE role = 'admin' AND id != ?`).all(req.user.id)) {
-      notify(a.id, { type: 'comment', title: 'Neue Frage im Forum', body: `${req.user.name}: "${title}"`, link: `/community/thread/${thread.id}` });
+      notify(a.id, { type: 'comment', title: 'New question in the forum', body: `${req.user.name}: "${title}"`, link: `/community/thread/${thread.id}` });
     }
   }
   res.status(201).json({ thread });
@@ -87,7 +87,7 @@ router.post('/threads/:threadId/comments', authRequired, (req, res) => {
   if (thread.author_id !== req.user.id) {
     notify(thread.author_id, {
       type: 'comment',
-      title: 'Neue Antwort auf deinen Beitrag',
+      title: 'New reply to your post',
       body: `${req.user.name}: "${thread.title}"`,
       link: `/community/thread/${thread.id}`,
     });

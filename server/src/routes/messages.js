@@ -89,7 +89,7 @@ router.post('/:id/messages', authRequired, (req, res) => {
   const otherId = conv.user_low === uid ? conv.user_high : conv.user_low;
   notify(otherId, {
     type: 'message',
-    title: `Neue Nachricht von ${req.user.name}`,
+    title: `New message from ${req.user.name}`,
     body: body.length > 80 ? body.slice(0, 80) + '…' : body,
     link: `/messages/${conv.id}`,
   });

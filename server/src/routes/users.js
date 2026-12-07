@@ -31,8 +31,8 @@ router.post('/:id/status', (req, res) => {
   db.prepare(`UPDATE users SET status = ?, role = ?, reviewed_at = datetime('now') WHERE id = ?`).run(status, newRole, u.id);
   if (status === 'active' && u.status !== 'active') {
     notify(u.id, {
-      type: 'system', title: 'Willkommen bei stars!',
-      body: 'Dein Konto wurde freigegeben. Tritt einer Community bei, um loszulegen.', link: '/communities',
+      type: 'system', title: 'Welcome to stars!',
+      body: 'Your account has been approved. Join a community to get started.', link: '/communities',
     });
   }
   res.json({ ok: true });
@@ -46,7 +46,7 @@ router.post('/:id/analytics', (req, res) => {
   const enabled = !!(req.body || {}).enabled;
   db.prepare('UPDATE users SET can_view_analytics = ? WHERE id = ?').run(enabled ? 1 : 0, u.id);
   if (enabled && !u.can_view_analytics) {
-    notify(u.id, { type: 'system', title: 'Zugriff auf das KPI-Dashboard', body: 'stars hat dir Lesezugriff auf das KPI-Dashboard gegeben.', link: '/analytics' });
+    notify(u.id, { type: 'system', title: 'Access to the KPI dashboard', body: 'stars has given you read access to the KPI dashboard.', link: '/analytics' });
   }
   res.json({ ok: true });
 });
@@ -60,7 +60,7 @@ router.post('/:id/coordinate', (req, res) => {
   const enabled = !!(req.body || {}).enabled;
   db.prepare('UPDATE users SET can_coordinate = ? WHERE id = ?').run(enabled ? 1 : 0, u.id);
   if (enabled && !u.can_coordinate) {
-    notify(u.id, { type: 'system', title: 'Koordinationsrecht erhalten', body: 'Du kannst jetzt Support Journeys führen und Communities verwalten.', link: '/journey' });
+    notify(u.id, { type: 'system', title: 'Coordination right granted', body: 'You can now run Support Journeys and manage communities.', link: '/journey' });
   }
   res.json({ ok: true });
 });

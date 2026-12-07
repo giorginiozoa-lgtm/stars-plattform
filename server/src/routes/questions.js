@@ -52,8 +52,8 @@ router.post('/', authRequired, (req, res) => {
   for (const m of matches) {
     notify(m.mentor.id, {
       type: 'match',
-      title: 'Passende Anfrage für dich',
-      body: `${req.user.name} sucht Expertise: "${title}"`,
+      title: 'A request that matches your expertise',
+      body: `${req.user.name} is looking for expertise: "${title}"`,
       link: `/mentoring/question/${qid}`,
     });
   }
@@ -127,8 +127,8 @@ router.post('/:id/matches/:mentorId/accept', authRequired, (req, res) => {
 
   notify(mentorId, {
     type: 'match',
-    title: 'Deine Unterstützung wurde angenommen',
-    body: `${req.user.name} möchte mit dir zu "${question.title}" sprechen.`,
+    title: 'Your support has been accepted',
+    body: `${req.user.name} would like to talk to you about "${question.title}".`,
     link: `/messages/${conv.id}`,
   });
 

@@ -63,7 +63,7 @@ router.post('/preferences/test', authRequired, async (req, res) => {
   const u = db.prepare('SELECT email FROM users WHERE id = ?').get(req.user.id);
   try {
     const sent = await sendMail(u.email, 'stars: Test-E-Mail', [
-      { title: 'E-Mail-Benachrichtigungen funktionieren', body: 'Diese Test-E-Mail wurde über dein Profil ausgelöst.', link: '/profile' },
+      { title: 'Email notifications are working', body: 'This test email was triggered from your profile.', link: '/profile' },
     ]);
     if (!sent) return res.status(400).json({ error: 'An diese Adresse werden keine E-Mails verschickt (Demo-Konto).' });
     res.json({ ok: true, email: u.email });

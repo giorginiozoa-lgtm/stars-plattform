@@ -46,8 +46,8 @@ router.post('/register', (req, res) => {
   if (REQUIRE_APPROVAL) {
     for (const a of db.prepare(`SELECT id FROM users WHERE role = 'admin'`).all()) {
       notify(a.id, {
-        type: 'system', title: 'Neue Registrierung zur Freigabe',
-        body: `${name} (${role === 'mentor' ? 'Expert:in' : role === 'team' ? 'Projektteam' : 'Entrepreneur:in'})`, link: `/registrations?focus=${user.id}`,
+        type: 'system', title: 'New registration awaiting approval',
+        body: `${name} (${role === 'mentor' ? 'Expert' : role === 'team' ? 'Project team' : 'Entrepreneur'})`, link: `/registrations?focus=${user.id}`,
       });
     }
     return res.status(202).json({ pending: true, message: statusMessage('pending') });

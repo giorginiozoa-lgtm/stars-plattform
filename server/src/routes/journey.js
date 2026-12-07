@@ -27,6 +27,12 @@ router.use(authRequired);
 const isAdmin = isCoordinator;
 const isRetro = (c) => c.mode === 'retrospective';
 
+// Englische Schrittbezeichnungen fuer Benachrichtigungen.
+const STEP_NAMES = {
+  assessment: 'Assessment', prioritization: 'Prioritisation', support_plan: 'Support plan', matching: 'Matching',
+  agreement: 'Agreement', implementation: 'Implementation', reassessment: 'Re-assessment',
+};
+
 // Rueckblickende Faelle sind eine Rekonstruktion durch das Projektteam: Die
 // beteiligten Personen erhalten dazu keine Benachrichtigungen.
 function notify(userId, n, c = null) {
@@ -275,7 +281,7 @@ router.post('/cases', (req, res) => {
     logEvent(cid, req.user.id, 'step', 'intake', motivation);
     const created = loadCase(cid);
     notify(eem.id, {
-      type: 'system', title: 'stars hat eine Support Journey für dich eröffnet',
+      type: 'system', title: 'stars has opened a Support Journey for you',
       body: motivation, link: `/journey/${cid}`,
     }, created);
     return res.status(201).json({ case: created });
@@ -290,8 +296,8 @@ router.post('/cases', (req, res) => {
   for (const a of admins()) {
     notify(a, {
       type: 'system',
-      title: 'Neuer Aufnahmeantrag',
-      body: `${req.user.name} möchte in die Support Journey aufgenommen werden.`,
+      title: 'New intake request',
+      body: `${req.user.name} would like to join the Support Journey.`,
       link: `/journey/${id}`,
     });
   }
@@ -323,8 +329,8 @@ router.post('/cases/:id/intake', requireCoordinator, (req, res) => {
   }
   notify(r.c.eem_id, {
     type: 'system',
-    title: decision === 'accepted' ? 'Du wurdest in die Support Journey aufgenommen' : 'Aufnahmeentscheid',
-    body: decision === 'accepted' ? 'Nächster Schritt: Profil in vier kurzen Fragebögen ausfüllen.' : 'Dein Antrag wurde aktuell nicht angenommen.',
+    title: decision === 'accepted' ? 'You have been accepted into the Support Journey' : 'Intake decision',
+    body: decision === 'accepted' ? 'Next step: complete your profile in four short questionnaires.' : 'Your request has not been accepted at this time.',
     link: decision === 'accepted' ? '/journey/profile' : `/journey/${r.c.id}`,
   }, r.c);
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
@@ -339,8 +345,8 @@ router.post('/cases/:id/advance', requireCoordinator, (req, res) => {
   setStep(r.c.id, check.next, req.user.id, req.body?.note || null);
   notify(r.c.eem_id, {
     type: 'system',
-    title: 'Deine Support Journey geht weiter',
-    body: `Neuer Schritt: ${check.next}`,
+    title: 'Your Support Journey continues',
+    body: `New step: ${STEP_NAMES[check.next] || check.next}`,
     link: `/journey/${r.c.id}`,
   }, r.c);
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
@@ -375,7 +381,7 @@ router.post('/cases/:id/close', requireCoordinator, (req, res) => {
   if (!note) return res.status(400).json({ error: 'Abschlussdokumentation erforderlich' });
   db.prepare('UPDATE cases SET closed_reason = ?, closing_note = ? WHERE id = ?').run(reason, note, r.c.id);
   setStep(r.c.id, 'closed', req.user.id, note);
-  notify(r.c.eem_id, { type: 'system', title: 'Deine Support Journey wurde abgeschlossen', body: note, link: `/journey/${r.c.id}` }, r.c);
+  notify(r.c.eem_id, { type: 'system', title: 'Your Support Journey has been closed', body: note, link: `/journey/${r.c.id}` }, r.c);
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
 });
 
@@ -390,7 +396,7 @@ router.post('/cases/:id/plan-consent', (req, res) => {
   db.prepare(`UPDATE cases SET plan_consent_at = datetime('now') WHERE id = ?`).run(r.c.id);
   logEvent(r.c.id, req.user.id, 'note', r.c.step,
     r.access === 'admin' ? 'Zustimmung zum Supportplan rückblickend erfasst' : 'Supportplan durch EEM bestätigt');
-  if (r.c.coordinator_id) notify(r.c.coordinator_id, { type: 'system', title: 'Supportplan bestätigt', body: req.user.name, link: `/journey/${r.c.id}` }, r.c);
+  if (r.c.coordinator_id) notify(r.c.coordinator_id, { type: 'system', title: 'Support plan confirmed', body: req.user.name, link: `/journey/${r.c.id}` }, r.c);
   res.json(caseDetail(loadCase(r.c.id), r.access, req.user.id));
 });
 
@@ -609,8 +615,8 @@ router.post('/needs/:needId/invite', requireCoordinator, (req, res) => {
   logEvent(r.c.id, req.user.id, 'match', r.c.step, `Einladung an Unterstützer:in #${supporterId} (${role})`);
   notify(supporterId, {
     type: 'match',
-    title: 'Anfrage von stars: Unterstützung gesucht',
-    body: `Bedarf: «${r.n.goal}». Bitte Matching Brief prüfen und zu- oder absagen.`,
+    title: 'Request from stars: support needed',
+    body: `Need: “${r.n.goal}”. Please review the matching brief and accept or decline.`,
     link: `/journey/${r.c.id}`,
   }, r.c);
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
@@ -648,7 +654,7 @@ router.post('/matches/:matchId/respond', (req, res) => {
     db.prepare(`UPDATE case_matches SET status = 'declined' WHERE id = ?`).run(m.id);
     logEvent(c.id, req.user.id, 'match', c.step, `Match abgelehnt (${side}): ${req.body?.note || ''}`.trim());
     for (const a of c.coordinator_id ? [c.coordinator_id] : admins()) {
-      notify(a, { type: 'match', title: 'Match abgelehnt – alternative Lösung suchen', body: n.goal, link: `/journey/${c.id}` }, c);
+      notify(a, { type: 'match', title: 'Match declined – look for an alternative', body: n.goal, link: `/journey/${c.id}` }, c);
     }
     return res.json({ status: 'declined' });
   }
@@ -663,13 +669,13 @@ router.post('/matches/:matchId/respond', (req, res) => {
     conversationId = db.prepare('SELECT id FROM conversations WHERE user_low = ? AND user_high = ?').get(low, high).id;
     logEvent(c.id, req.user.id, 'match', c.step, `Match bestätigt: Unterstützer:in #${m.supporter_id} für «${n.goal}»`);
     for (const uid of [m.supporter_id, c.eem_id, ...(c.coordinator_id ? [c.coordinator_id] : [])]) {
-      notify(uid, { type: 'match', title: 'Match bestätigt', body: `«${n.goal}» – nächster Schritt: Vereinbarung`, link: `/journey/${c.id}` }, c);
+      notify(uid, { type: 'match', title: 'Match confirmed', body: `“${n.goal}” – next step: agreement`, link: `/journey/${c.id}` }, c);
     }
   } else if (side === 'supporter') {
     notify(c.eem_id, {
       type: 'match',
-      title: 'Eine Unterstützer:in hat zugesagt',
-      body: `Bitte bestätige den Match für «${n.goal}».`,
+      title: 'A supporter has accepted',
+      body: `Please confirm the match for “${n.goal}”.`,
       link: `/journey/${c.id}`,
     }, c);
   }

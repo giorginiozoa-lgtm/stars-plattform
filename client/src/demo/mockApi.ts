@@ -691,7 +691,7 @@ function seed() {
   steps(c1, admin, [
     ['intake', 'Aufnahmeantrag', '-30 days'], ['assessment', 'Aufnahme bestätigt', '-28 days'],
     ['prioritization', 'Profil validiert', '-22 days'], ['support_plan', 'Zwei Bedarfe priorisiert', '-16 days'],
-    ['matching', 'Supportplan bestätigt', '-12 days'], ['agreement', 'Matches bestätigt', '-8 days'],
+    ['matching', 'Support plan confirmed', '-12 days'], ['agreement', 'Matches bestätigt', '-8 days'],
     ['implementation', 'Vereinbarungen festgehalten', '-6 days'],
   ]);
   addEvent(c1, M('grace.otieno@example.com'), 'progress', 'implementation', 'Erstes Gespräch mit einem Distributor in Accra geführt; zweites ist terminiert.', '-2 days');
@@ -722,7 +722,7 @@ function seed() {
   steps(c2, admin, [
     ['intake', 'Aufnahmeantrag', '-14 days'], ['assessment', 'Aufnahme bestätigt', '-13 days'],
     ['prioritization', 'Profil validiert', '-9 days'], ['support_plan', 'Bedarf priorisiert', '-6 days'],
-    ['matching', 'Supportplan bestätigt', '-2 days'],
+    ['matching', 'Support plan confirmed', '-2 days'],
   ]);
 
   // Fall 3 – Linh Tran: Priorisierung steht noch aus.
@@ -783,10 +783,10 @@ function seed() {
   // Benachrichtigungen passend zum Demo-Stand.
   S.notifications.push(
     { id: nextId('notifications'), user_id: M('fatima.zahra@example.com'), type: 'match',
-      title: 'Anfrage von stars: Unterstützung gesucht',
+      title: 'Request from stars: support needed',
       body: 'Bedarf: «Zugang zu drei Impact-Investoren …». Bitte Matching Brief prüfen.',
       link: `/journey/${c2}`, read_at: null, created_at: ago('-1 days') },
-    { id: nextId('notifications'), user_id: admin, type: 'system', title: 'Neuer Aufnahmeantrag',
+    { id: nextId('notifications'), user_id: admin, type: 'system', title: 'New intake request',
       body: 'Omar Haddad möchte in die Support Journey aufgenommen werden.',
       link: `/journey/${c4}`, read_at: null, created_at: ago('-1 days') },
   );
@@ -880,7 +880,7 @@ function seed() {
   steps(c6, admin, [
     ['intake', 'Aufnahmeantrag', '-12 days'], ['assessment', 'Aufnahme bestätigt', '-11 days'],
     ['prioritization', 'Profil validiert', '-6 days'], ['support_plan', 'Zwei Bedarfe priorisiert', '-4 days'],
-    ['matching', 'Supportplan bestätigt', '-1 days'],
+    ['matching', 'Support plan confirmed', '-1 days'],
   ]);
 
   // Online Alumni Chapter (Community of Practice) mit Pitch-&-Learn-Formaten.
@@ -946,7 +946,7 @@ function seed() {
   const seedNotif = (uid: number, type: string, title: string, body: string, link: string, a: string) =>
     S.notifications.push({ id: nextId('notifications'), user_id: uid, type, title, body, link, read_at: null, created_at: ago(a) });
   seedNotif(M('anna.keller@example.com'), 'match', 'stars möchte dich Omar Haddad vorstellen', 'Investor:in mit Erfahrung in EdTech im MENA-Raum', '/network?focus=2', '-1 days');
-  seedNotif(admin, 'system', 'Neue Intro-Anfrage', 'Vedika Murarka: Alumni in Stiftungen/CSR mit Bildungsfokus', '/network?focus=1', '-2 days');
+  seedNotif(admin, 'system', 'New intro request', 'Vedika Murarka: Alumni in Stiftungen/CSR mit Bildungsfokus', '/network?focus=1', '-2 days');
 
   // Faelle aus dem EEM-Feedback vom 8. bis 16. Oktober 2026 (wie server/src/eemCases.js):
   // Nonzuzo Makanda (NFLA), Prasanna Karki, Joyce Rugano (Ecorich) und Taonga Chanda (Eco-Africa Energies).
@@ -1001,7 +1001,7 @@ function seed() {
       S.community_posts.push({ id: nextId('community_posts'), community_id: cid, author_id: uid, body: c.post, created_at: ago('-2 days') });
     }
     const iid = addIntro(uid, c.target, c.purpose, 'requested', null, null, '-2 days', '-2 days', c.introTags);
-    seedNotif(admin, 'system', 'Neue Intro-Anfrage', `${c.name}: ${c.target}`, `/network?focus=${iid}`, '-2 days');
+    seedNotif(admin, 'system', 'New intro request', `${c.name}: ${c.target}`, `/network?focus=${iid}`, '-2 days');
   }
 
   // Veranstaltungen von stars (Termine gemaess stars, Stand Oktober 2026).
@@ -1030,7 +1030,7 @@ function seed() {
   addReg(ev['singapore-2027'], vedika, 1, 'Als Entrepreneur aus einem Emerging Market ist der Zugang zu Symposien ohne Firmensponsoring schwierig. Ein subventionierter Platz würde mir die Teilnahme ermöglichen.', 'requested', '-3 days');
   addReg(ev['india-2027'], E('amara.okafor@example.com'), 0, null, 'interested', '-6 days');
   addReg(ev['india-2027'], E('ravi.patel@example.com'), 1, 'Austausch mit indischen HealthTech-Unternehmen und potenziellen Partnern vor Ort.', 'waitlist', '-9 days');
-  seedNotif(admin, 'system', 'Antrag auf Förderplatz', 'Vedika Murarka: stars Singapore Symposium', `/events?focus=reg-${ev['singapore-2027']}-${vedika}`, '-3 days');
+  seedNotif(admin, 'system', 'Request for a funded place', 'Vedika Murarka: stars Singapore Symposium', `/events?focus=reg-${ev['singapore-2027']}-${vedika}`, '-3 days');
 
   // 7) Start-Benachrichtigung -------------------------------------------
   S.notifications.push({
@@ -1558,7 +1558,7 @@ on('POST', '/auth/register', false, ({ body }) => {
   S.users.push(user);
   // Neue Registrierungen muessen von stars freigegeben werden.
   for (const a of S.users.filter((x) => x.role === 'admin')) {
-    notify(a.id, { type: 'system', title: 'Neue Registrierung zur Freigabe', body: `${name} (${role === 'mentor' ? 'Expert:in' : role === 'team' ? 'Projektteam' : 'Entrepreneur:in'})`, link: `/registrations?focus=${user.id}` });
+    notify(a.id, { type: 'system', title: 'New registration awaiting approval', body: `${name} (${role === 'mentor' ? 'Expert' : role === 'team' ? 'Project team' : 'Entrepreneur'})`, link: `/registrations?focus=${user.id}` });
   }
   return { status: 202, data: { pending: true, message: statusMessage('pending') } };
 });
@@ -1671,7 +1671,7 @@ on('POST', '/forums/threads/:threadId/comments', true, ({ params, body, user }) 
   if (thread.author_id !== user!.id) {
     notify(thread.author_id, {
       type: 'comment',
-      title: 'Neue Antwort auf deinen Beitrag',
+      title: 'New reply to your post',
       body: `${user!.name}: "${thread.title}"`,
       link: `/community/thread/${thread.id}`,
     });
@@ -1708,7 +1708,7 @@ on('POST', '/forums/:id/threads', true, ({ params, body, user }) => {
   S.threads.push(thread);
   if (forum.slug === 'general') {
     for (const a of S.users.filter((u) => u.role === 'admin' && u.id !== user!.id)) {
-      notify(a.id, { type: 'comment', title: 'Neue Frage im Forum', body: `${user!.name}: "${title}"`, link: `/community/thread/${thread.id}` });
+      notify(a.id, { type: 'comment', title: 'New question in the forum', body: `${user!.name}: "${title}"`, link: `/community/thread/${thread.id}` });
     }
   }
   return { status: 201, data: { thread } };
@@ -1749,8 +1749,8 @@ on('POST', '/questions', true, ({ body, user }) => {
   for (const m of matches) {
     notify(m.mentor.id, {
       type: 'match',
-      title: 'Passende Anfrage für dich',
-      body: `${user!.name} sucht Expertise: "${title}"`,
+      title: 'A request that matches your expertise',
+      body: `${user!.name} is looking for expertise: "${title}"`,
       link: `/mentoring/question/${question.id}`,
     });
   }
@@ -1778,8 +1778,8 @@ on('POST', '/questions/:id/matches/:mentorId/accept', true, ({ params, user }) =
   }
   notify(mentorId, {
     type: 'match',
-    title: 'Deine Unterstützung wurde angenommen',
-    body: `${user!.name} möchte mit dir zu "${question.title}" sprechen.`,
+    title: 'Your support has been accepted',
+    body: `${user!.name} would like to talk to you about "${question.title}".`,
     link: `/messages/${conv.id}`,
   });
   return { conversationId: conv.id };
@@ -1878,7 +1878,7 @@ on('POST', '/messages/:id/messages', true, ({ params, body, user }) => {
   if (isOnline(findUser(otherId)!)) message.delivered_at = now();
   notify(otherId, {
     type: 'message',
-    title: `Neue Nachricht von ${user!.name}`,
+    title: `New message from ${user!.name}`,
     body: body.body.length > 80 ? body.body.slice(0, 80) + '…' : body.body,
     link: `/messages/${conv.id}`,
   });
@@ -2202,6 +2202,11 @@ function requireCoord(u: User) {
   if (!isCoord(u)) throw new HttpError(403, 'Keine Berechtigung');
 }
 const isRetro = (c: Row) => c.mode === 'retrospective';
+// Englische Schrittbezeichnungen fuer Benachrichtigungen.
+const STEP_NAMES: Record<string, string> = {
+  assessment: 'Assessment', prioritization: 'Prioritisation', support_plan: 'Support plan', matching: 'Matching',
+  agreement: 'Agreement', implementation: 'Implementation', reassessment: 'Re-assessment',
+};
 // Rueckblickende Faelle erzeugen keine Benachrichtigungen.
 function notifyCase(c: Row, userId: number, n: { type: string; title: string; body?: string | null; link?: string | null }) {
   if (isRetro(c)) return;
@@ -2450,7 +2455,7 @@ on('POST', '/journey/cases', true, ({ user, body }) => {
     };
     S.cases.push(created);
     logEvent(cid, user!.id, 'step', 'intake', motivation);
-    notifyCase(created, eem.id, { type: 'system', title: 'stars hat eine Support Journey für dich eröffnet', body: motivation, link: `/journey/${cid}` });
+    notifyCase(created, eem.id, { type: 'system', title: 'stars has opened a Support Journey for you', body: motivation, link: `/journey/${cid}` });
     return { status: 201, data: { case: { ...created } } };
   }
   requireRole(user!, 'entrepreneur');
@@ -2469,8 +2474,8 @@ on('POST', '/journey/cases', true, ({ user, body }) => {
   for (const a of coordinators()) {
     notify(a, {
       type: 'system',
-      title: 'Neuer Aufnahmeantrag',
-      body: `${user!.name} möchte in die Support Journey aufgenommen werden.`,
+      title: 'New intake request',
+      body: `${user!.name} would like to join the Support Journey.`,
       link: `/journey/${id}`,
     });
   }
@@ -2502,8 +2507,8 @@ on('POST', '/journey/cases/:id/intake', true, ({ params, user, body }) => {
   }
   notifyCase(r.c, r.c.eem_id, {
     type: 'system',
-    title: decision === 'accepted' ? 'Du wurdest in die Support Journey aufgenommen' : 'Aufnahmeentscheid',
-    body: decision === 'accepted' ? 'Nächster Schritt: Profil in vier kurzen Fragebögen ausfüllen.' : 'Dein Antrag wurde aktuell nicht angenommen.',
+    title: decision === 'accepted' ? 'You have been accepted into the Support Journey' : 'Intake decision',
+    body: decision === 'accepted' ? 'Next step: complete your profile in four short questionnaires.' : 'Your request has not been accepted at this time.',
     link: decision === 'accepted' ? '/journey/profile' : `/journey/${r.c.id}`,
   });
   return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
@@ -2518,8 +2523,8 @@ on('POST', '/journey/cases/:id/advance', true, ({ params, user, body }) => {
   setStep(r.c.id, check.next!, user!.id, body?.note || null);
   notifyCase(r.c, r.c.eem_id, {
     type: 'system',
-    title: 'Deine Support Journey geht weiter',
-    body: `Neuer Schritt: ${check.next}`,
+    title: 'Your Support Journey continues',
+    body: `New step: ${STEP_NAMES[check.next!] || check.next}`,
     link: `/journey/${r.c.id}`,
   });
   return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
@@ -2560,7 +2565,7 @@ on('POST', '/journey/cases/:id/close', true, ({ params, user, body }) => {
   r.c.closed_reason = reason;
   r.c.closing_note = note;
   setStep(r.c.id, 'closed', user!.id, note);
-  notifyCase(r.c, r.c.eem_id, { type: 'system', title: 'Deine Support Journey wurde abgeschlossen', body: note, link: `/journey/${r.c.id}` });
+  notifyCase(r.c, r.c.eem_id, { type: 'system', title: 'Your Support Journey has been closed', body: note, link: `/journey/${r.c.id}` });
   return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
 });
 
@@ -2573,7 +2578,7 @@ on('POST', '/journey/cases/:id/plan-consent', true, ({ params, user }) => {
   r.c.plan_consent_at = now();
   logEvent(r.c.id, user!.id, 'note', r.c.step,
     r.access === 'admin' ? 'Zustimmung zum Supportplan rückblickend erfasst' : 'Supportplan durch EEM bestätigt');
-  if (r.c.coordinator_id) notifyCase(r.c, r.c.coordinator_id, { type: 'system', title: 'Supportplan bestätigt', body: user!.name, link: `/journey/${r.c.id}` });
+  if (r.c.coordinator_id) notifyCase(r.c, r.c.coordinator_id, { type: 'system', title: 'Support plan confirmed', body: user!.name, link: `/journey/${r.c.id}` });
   return caseDetail(loadCase(r.c.id)!, r.access, user!.id);
 });
 
@@ -2771,8 +2776,8 @@ on('POST', '/journey/needs/:needId/invite', true, ({ params, user, body }) => {
   logEvent(r.c.id, user!.id, 'match', r.c.step, `Einladung an Unterstützer:in #${supporterId} (${role})`);
   notifyCase(r.c, supporterId, {
     type: 'match',
-    title: 'Anfrage von stars: Unterstützung gesucht',
-    body: `Bedarf: «${r.n.goal}». Bitte Matching Brief prüfen und zu- oder absagen.`,
+    title: 'Request from stars: support needed',
+    body: `Need: “${r.n.goal}”. Please review the matching brief and accept or decline.`,
     link: `/journey/${r.c.id}`,
   });
   return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
@@ -2807,7 +2812,7 @@ on('POST', '/journey/matches/:matchId/respond', true, ({ params, user, body }) =
     m.status = 'declined';
     logEvent(c.id, user!.id, 'match', c.step, `Match abgelehnt (${side}): ${body?.note || ''}`.trim());
     for (const a of c.coordinator_id ? [c.coordinator_id] : coordinators()) {
-      notifyCase(c, a, { type: 'match', title: 'Match abgelehnt – alternative Lösung suchen', body: n.goal, link: `/journey/${c.id}` });
+      notifyCase(c, a, { type: 'match', title: 'Match declined – look for an alternative', body: n.goal, link: `/journey/${c.id}` });
     }
     return { status: 'declined' };
   }
@@ -2827,13 +2832,13 @@ on('POST', '/journey/matches/:matchId/respond', true, ({ params, user, body }) =
     conversationId = conv.id;
     logEvent(c.id, user!.id, 'match', c.step, `Match bestätigt: Unterstützer:in #${m.supporter_id} für «${n.goal}»`);
     for (const uid of [m.supporter_id, c.eem_id, ...(c.coordinator_id ? [c.coordinator_id] : [])]) {
-      notifyCase(c, uid, { type: 'match', title: 'Match bestätigt', body: `«${n.goal}» – nächster Schritt: Vereinbarung`, link: `/journey/${c.id}` });
+      notifyCase(c, uid, { type: 'match', title: 'Match confirmed', body: `“${n.goal}” – next step: agreement`, link: `/journey/${c.id}` });
     }
   } else if (side === 'supporter') {
     notifyCase(c, c.eem_id, {
       type: 'match',
-      title: 'Eine Unterstützer:in hat zugesagt',
-      body: `Bitte bestätige den Match für «${n.goal}».`,
+      title: 'A supporter has accepted',
+      body: `Please confirm the match for “${n.goal}”.`,
       link: `/journey/${c.id}`,
     });
   }
@@ -3072,8 +3077,8 @@ on('POST', '/communities/:id/members', true, ({ params, user, body }) => {
   if (userId !== user!.id && beforeRole !== role) {
     notify(userId, {
       type: 'system',
-      title: !before ? `Du wurdest in die Community «${c.name_en || c.name_de}» aufgenommen` : `Deine Rolle in «${c.name_en || c.name_de}» wurde angepasst`,
-      body: role === 'moderator' ? 'Rolle: Moderation' : null,
+      title: !before ? `You have been admitted to the community “${c.name_en || c.name_de}”` : `Your role in “${c.name_en || c.name_de}” has been changed`,
+      body: role === 'moderator' ? 'Role: moderator' : null,
       link: `/communities/${id}`,
     });
   }
@@ -3127,7 +3132,7 @@ on('POST', '/communities/:id/sessions', true, ({ params, user, body }) => {
     format: fmtName, starts_at: String(starts_at).replace('T', ' ').slice(0, 16), created_at: now(),
   });
   for (const m of S.community_members.filter((x) => x.community_id === id && x.user_id !== user!.id)) {
-    notify(m.user_id, { type: 'system', title: `Neue Session: ${title}`, body: community.name_de, link: `/communities/${id}?focus=session-${newSid}` });
+    notify(m.user_id, { type: 'system', title: `New session: ${title}`, body: community.name_en || community.name_de, link: `/communities/${id}?focus=session-${newSid}` });
   }
   return { status: 201, data: { ok: true } };
 });
@@ -3152,7 +3157,7 @@ on('POST', '/communities/:id/session-requests', true, ({ params, user, body }) =
   const mods = S.community_members.filter((m) => m.community_id === id && m.role === 'moderator');
   for (const m of mods) {
     if (m.user_id !== user!.id)
-      notify(m.user_id, { type: 'system', title: `Slot-Antrag: ${title}`, body: user!.name, link: `/communities/${id}?focus=req-${newRid}` });
+      notify(m.user_id, { type: 'system', title: `Slot request: ${title}`, body: user!.name, link: `/communities/${id}?focus=req-${newRid}` });
   }
   return { status: 201, data: { ok: true } };
 });
@@ -3165,7 +3170,7 @@ on('POST', '/communities/session-requests/:rid/decide', true, ({ params, user, b
   const { approve, starts_at, format } = body || {};
   if (!approve) {
     r.status = 'declined';
-    notify(r.requester_id, { type: 'system', title: `Slot-Antrag abgelehnt: ${r.title}`, link: `/communities/${r.community_id}?focus=req-${r.id}` });
+    notify(r.requester_id, { type: 'system', title: `Slot request declined: ${r.title}`, link: `/communities/${r.community_id}?focus=req-${r.id}` });
     return { ok: true };
   }
   if (!starts_at) throw new HttpError(400, 'starts_at erforderlich');
@@ -3184,7 +3189,7 @@ on('POST', '/communities/session-requests/:rid/decide', true, ({ params, user, b
   for (const m of S.community_members.filter((x) => x.community_id === r.community_id && x.user_id !== user!.id)) {
     notify(m.user_id, {
       type: 'system',
-      title: m.user_id === r.requester_id ? `Dein Slot ist bestätigt: ${r.title}` : `Neue Session: ${r.title}`,
+      title: m.user_id === r.requester_id ? `Your slot is confirmed: ${r.title}` : `New session: ${r.title}`,
       link: `/communities/${r.community_id}?focus=session-${sid}`,
     });
   }
@@ -3251,7 +3256,7 @@ on('POST', '/intros', true, ({ user, body }) => {
     if (!S.intro_request_tags.some((x) => x.intro_id === id && x.tag_id === t)) S.intro_request_tags.push({ intro_id: id, tag_id: t });
   }
   for (const a of admins()) {
-    notify(a, { type: 'system', title: 'Neue Intro-Anfrage', body: `${user!.name}: ${target_profile}`, link: `/network?focus=${id}` });
+    notify(a, { type: 'system', title: 'New intro request', body: `${user!.name}: ${target_profile}`, link: `/network?focus=${id}` });
   }
   return { status: 201, data: { id } };
 });
@@ -3310,9 +3315,9 @@ on('POST', '/intros/:id/propose', true, ({ params, user, body }) => {
   const row = S.intro_requests.find((x) => x.id === intro.id)!;
   Object.assign(row, { status: 'proposed', supporter_id: supporter.id, vouch_note, response_note: null, updated_at: now() });
   notify(supporter.id, {
-    type: 'match', title: `stars möchte dich ${intro.requester_name} vorstellen`, body: intro.target_profile, link: `/network?focus=${intro.id}`,
+    type: 'match', title: `stars would like to introduce you to ${intro.requester_name}`, body: intro.target_profile, link: `/network?focus=${intro.id}`,
   });
-  notify(intro.requester_id, { type: 'system', title: 'Deine Intro-Anfrage ist in Bearbeitung', body: `Vorgeschlagen: ${supporter.name}`, link: `/network?focus=${intro.id}` });
+  notify(intro.requester_id, { type: 'system', title: 'Your intro request is in progress', body: `Proposed: ${supporter.name}`, link: `/network?focus=${intro.id}` });
   return { intro: loadIntro(intro.id) };
 });
 
@@ -3327,7 +3332,7 @@ on('POST', '/intros/:id/respond', true, ({ params, user, body }) => {
   if (!accept) {
     Object.assign(row, { status: 'declined', response_note: note || null, updated_at: now() });
     for (const a of admins()) {
-      notify(a, { type: 'system', title: 'Vorstellung abgelehnt', body: `${user!.name} → ${intro.requester_name}`, link: `/network?focus=${intro.id}` });
+      notify(a, { type: 'system', title: 'Introduction declined', body: `${user!.name} → ${intro.requester_name}`, link: `/network?focus=${intro.id}` });
     }
     return { intro: loadIntro(intro.id) };
   }
@@ -3344,7 +3349,7 @@ on('POST', '/intros/:id/respond', true, ({ params, user, body }) => {
   S.messages.push({ id: nextId('messages'), conversation_id: conv.id, sender_id: user!.id, body: text, read_at: null, created_at: now() });
   Object.assign(row, { status: 'accepted', response_note: note || null, conversation_id: conv.id, updated_at: now() });
   notify(intro.requester_id, {
-    type: 'match', title: `${user!.name} hat die Vorstellung angenommen`, body: intro.target_profile, link: `/messages/${conv.id}`,
+    type: 'match', title: `${user!.name} has accepted the introduction`, body: intro.target_profile, link: `/messages/${conv.id}`,
   });
   return { intro: loadIntro(intro.id), conversation_id: conv.id };
 });
@@ -3356,7 +3361,7 @@ on('POST', '/intros/:id/close', true, ({ params, user, body }) => {
   const { note } = body || {};
   const row = S.intro_requests.find((x) => x.id === intro.id)!;
   Object.assign(row, { status: 'closed', response_note: note || row.response_note, updated_at: now() });
-  notify(intro.requester_id, { type: 'system', title: 'Intro-Anfrage abgeschlossen', body: note || intro.target_profile, link: `/network?focus=${intro.id}` });
+  notify(intro.requester_id, { type: 'system', title: 'Intro request closed', body: note || intro.target_profile, link: `/network?focus=${intro.id}` });
   return { intro: loadIntro(intro.id) };
 });
 
@@ -3413,7 +3418,7 @@ on('POST', '/events/:id/register', true, ({ params, user, body }) => {
   else S.event_registrations.push({ event_id: ev.id, user_id: user!.id, ...values, created_at: now() });
   if (scholarship) {
     for (const a of admins()) {
-      notify(a, { type: 'system', title: 'Antrag auf Förderplatz', body: `${user!.name}: ${ev.title_de}`, link: `/events?focus=reg-${ev.id}-${user!.id}` });
+      notify(a, { type: 'system', title: 'Request for a funded place', body: `${user!.name}: ${ev.title_en || ev.title_de}`, link: `/events?focus=reg-${ev.id}-${user!.id}` });
     }
   }
   return { ok: true, status };
@@ -3433,8 +3438,8 @@ on('POST', '/events/registrations/:eventId/:userId/decide', true, ({ params, use
   if (!reg || !reg.scholarship) throw new HttpError(404, 'Antrag nicht gefunden');
   reg.status = status;
   const ev = S.events.find((x) => x.id === reg.event_id)!;
-  const label = ({ granted: 'gewährt', waitlist: 'auf der Warteliste', declined: 'abgelehnt' } as Record<string, string>)[status];
-  notify(reg.user_id, { type: 'system', title: `Förderplatz ${label}`, body: ev.title_de, link: `/events?focus=ev-${ev.id}` });
+  const label = ({ granted: 'granted', waitlist: 'on the waiting list', declined: 'declined' } as Record<string, string>)[status];
+  notify(reg.user_id, { type: 'system', title: `Funded place ${label}`, body: ev.title_en || ev.title_de, link: `/events?focus=ev-${ev.id}` });
   return { ok: true };
 });
 
@@ -3566,7 +3571,7 @@ on('POST', '/users/:id/status', true, ({ params, body, user }) => {
   if (['entrepreneur', 'mentor', 'team'].includes(role)) u.role = role;
   u.reviewed_at = now();
   if (status === 'active' && before !== 'active') {
-    notify(u.id, { type: 'system', title: 'Willkommen bei stars!', body: 'Dein Konto wurde freigegeben. Tritt einer Community bei, um loszulegen.', link: '/communities' });
+    notify(u.id, { type: 'system', title: 'Welcome to stars!', body: 'Your account has been approved. Join a community to get started.', link: '/communities' });
   }
   return { ok: true };
 });
@@ -3580,7 +3585,7 @@ on('POST', '/users/:id/analytics', true, ({ params, body, user }) => {
   const before = !!u.can_view_analytics;
   u.can_view_analytics = enabled ? 1 : 0;
   if (enabled && !before) {
-    notify(u.id, { type: 'system', title: 'Zugriff auf das KPI-Dashboard', body: 'stars hat dir Lesezugriff auf das KPI-Dashboard gegeben.', link: '/analytics' });
+    notify(u.id, { type: 'system', title: 'Access to the KPI dashboard', body: 'stars has given you read access to the KPI dashboard.', link: '/analytics' });
   }
   return { ok: true };
 });
@@ -3594,7 +3599,7 @@ on('POST', '/users/:id/coordinate', true, ({ params, body, user }) => {
   const before = !!u.can_coordinate;
   u.can_coordinate = enabled ? 1 : 0;
   if (enabled && !before) {
-    notify(u.id, { type: 'system', title: 'Koordinationsrecht erhalten', body: 'Du kannst jetzt Support Journeys führen und Communities verwalten.', link: '/journey' });
+    notify(u.id, { type: 'system', title: 'Coordination right granted', body: 'You can now run Support Journeys and manage communities.', link: '/journey' });
   }
   return { ok: true };
 });
@@ -3677,7 +3682,7 @@ on('POST', '/feedback', true, ({ user, body }) => {
     page: page ? String(page).slice(0, 200) : null, status: 'new', response: null, created_at: ts, updated_at: ts,
   });
   for (const a of admins().filter((a) => a !== user!.id)) {
-    notify(a, { type: 'system', title: 'Neues Feedback', body: `${user!.name}: ${String(text).slice(0, 80)}`, link: `/feedback?focus=${id}` });
+    notify(a, { type: 'system', title: 'New feedback', body: `${user!.name}: ${String(text).slice(0, 80)}`, link: `/feedback?focus=${id}` });
   }
   return { status: 201, data: { id } };
 });
@@ -3693,7 +3698,7 @@ on('PATCH', '/feedback/:id', true, ({ params, user, body }) => {
   if (response !== undefined && response !== null) fb.response = response;
   fb.updated_at = now();
   if (fb.user_id && response && response !== oldResponse) {
-    notify(fb.user_id, { type: 'system', title: 'Antwort auf dein Feedback', body: String(response).slice(0, 80), link: `/feedback?focus=${fb.id}` });
+    notify(fb.user_id, { type: 'system', title: 'Reply to your feedback', body: String(response).slice(0, 80), link: `/feedback?focus=${fb.id}` });
   }
   return { feedback: { ...fb } };
 });

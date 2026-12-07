@@ -177,8 +177,8 @@ router.post('/:id/members', (req, res) => {
   if (userId !== req.user.id && (!before || before.role !== role)) {
     notify(userId, {
       type: 'system',
-      title: !before ? `Du wurdest in die Community «${c.name_en || c.name_de}» aufgenommen` : `Deine Rolle in «${c.name_en || c.name_de}» wurde angepasst`,
-      body: role === 'moderator' ? 'Rolle: Moderation' : null,
+      title: !before ? `You have been admitted to the community “${c.name_en || c.name_de}”` : `Your role in “${c.name_en || c.name_de}” has been changed`,
+      body: role === 'moderator' ? 'Role: moderator' : null,
       link: `/communities/${id}`,
     });
   }
@@ -229,9 +229,9 @@ router.post('/:id/sessions', (req, res) => {
   const sInfo = db.prepare(
     `INSERT INTO community_sessions (community_id, host_id, title, description, format, starts_at) VALUES (?, ?, ?, ?, ?, ?)`
   ).run(id, req.user.id, title, description || null, fmt, String(starts_at).replace('T', ' ').slice(0, 16));
-  const community = db.prepare('SELECT name_de FROM communities WHERE id = ?').get(id);
+  const community = db.prepare('SELECT name_de, name_en FROM communities WHERE id = ?').get(id);
   for (const m of db.prepare('SELECT user_id FROM community_members WHERE community_id = ? AND user_id != ?').all(id, req.user.id)) {
-    notify(m.user_id, { type: 'system', title: `Neue Session: ${title}`, body: community?.name_de, link: `/communities/${id}?focus=session-${sInfo.lastInsertRowid}` });
+    notify(m.user_id, { type: 'system', title: `New session: ${title}`, body: community?.name_en || community?.name_de, link: `/communities/${id}?focus=session-${sInfo.lastInsertRowid}` });
   }
   res.status(201).json({ ok: true });
 });
@@ -268,7 +268,7 @@ router.post('/:id/session-requests', (req, res) => {
   const mods = db.prepare(`SELECT user_id FROM community_members WHERE community_id = ? AND role = 'moderator'`).all(id);
   for (const m of mods) {
     if (m.user_id !== req.user.id)
-      notify(m.user_id, { type: 'system', title: `Slot-Antrag: ${title}`, body: req.user.name, link: `/communities/${id}?focus=req-${rInfo.lastInsertRowid}` });
+      notify(m.user_id, { type: 'system', title: `Slot request: ${title}`, body: req.user.name, link: `/communities/${id}?focus=req-${rInfo.lastInsertRowid}` });
   }
   res.status(201).json({ ok: true });
 });
@@ -281,7 +281,7 @@ router.post('/session-requests/:rid/decide', (req, res) => {
   const { approve, starts_at, format } = req.body || {};
   if (!approve) {
     db.prepare(`UPDATE session_requests SET status = 'declined' WHERE id = ?`).run(r.id);
-    notify(r.requester_id, { type: 'system', title: `Slot-Antrag abgelehnt: ${r.title}`, link: `/communities/${r.community_id}?focus=req-${r.id}` });
+    notify(r.requester_id, { type: 'system', title: `Slot request declined: ${r.title}`, link: `/communities/${r.community_id}?focus=req-${r.id}` });
     return res.json({ ok: true });
   }
   if (!starts_at) return res.status(400).json({ error: 'starts_at erforderlich' });
@@ -303,7 +303,7 @@ router.post('/session-requests/:rid/decide', (req, res) => {
   for (const m of db.prepare('SELECT user_id FROM community_members WHERE community_id = ? AND user_id != ?').all(r.community_id, req.user.id)) {
     notify(m.user_id, {
       type: 'system',
-      title: m.user_id === r.requester_id ? `Dein Slot ist bestätigt: ${r.title}` : `Neue Session: ${r.title}`,
+      title: m.user_id === r.requester_id ? `Your slot is confirmed: ${r.title}` : `New session: ${r.title}`,
       link: `/communities/${r.community_id}?focus=session-${sessionId}`,
     });
   }

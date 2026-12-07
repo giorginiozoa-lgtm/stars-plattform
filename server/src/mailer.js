@@ -93,13 +93,13 @@ export async function sendMail(to, subject, items) {
   const text = [
     ...items.map((n) => `• ${n.title}${n.body ? `\n  ${n.body}` : ''}${n.link ? `\n  ${APP_URL}${n.link}` : ''}`),
     '',
-    `Benachrichtigungen anpassen / Manage notifications: ${APP_URL}/profile#notifications`,
+    `Manage notifications: ${APP_URL}/profile#notifications`,
   ].join('\n');
   const html = `<div style="font-family:Arial,sans-serif;max-width:560px;color:#0e2a47">
     <p style="font-size:18px;font-weight:bold;margin:0 0 12px">★ stars</p>
     ${items.map((n) => `<div style="border-left:3px solid #c9a227;padding:6px 12px;margin:0 0 12px">
       <b>${esc(n.title)}</b>${n.body ? `<br><span style="color:#555">${esc(n.body)}</span>` : ''}
-      ${n.link ? `<br><a href="${esc(APP_URL + n.link)}" style="color:#1d5fa8">Auf der Plattform öffnen / Open on the platform</a>` : ''}
+      ${n.link ? `<br><a href="${esc(APP_URL + n.link)}" style="color:#1d5fa8">Open on the platform</a>` : ''}
     </div>`).join('')}
     <p style="font-size:12px;color:#888;margin-top:24px">Du erhältst diese E-Mail, weil du E-Mail-Benachrichtigungen auf der stars-Plattform aktiviert hast.
     <a href="${esc(APP_URL)}/profile#notifications" style="color:#888">Einstellungen ändern / Change settings</a></p></div>`;
@@ -144,7 +144,7 @@ export async function sweep() {
   }
 
   for (const items of byUser.values()) {
-    const subject = items.length === 1 ? `stars: ${items[0].title}` : `stars: ${items.length} neue Benachrichtigungen`;
+    const subject = items.length === 1 ? `stars: ${items[0].title}` : `stars: ${items.length} new notifications`;
     try {
       await sendMail(items[0].email, subject, items);
       const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
