@@ -1,5 +1,5 @@
 // Gemeinsame Typdefinitionen (spiegeln die Backend-Antworten wider).
-export type Role = 'entrepreneur' | 'mentor' | 'admin';
+export type Role = 'entrepreneur' | 'mentor' | 'admin' | 'team';
 
 export interface User {
   id: number;
@@ -17,6 +17,7 @@ export interface User {
   offers_peer_support?: boolean;
   status?: 'pending' | 'active' | 'rejected';
   can_view_analytics?: boolean;
+  can_coordinate?: boolean;      // Support Journeys fuehren und Communities verwalten
   onboarded?: boolean;
   online?: boolean | null;       // null = Person teilt ihren Online-Status nicht
   last_seen_at?: string | null;
@@ -177,6 +178,8 @@ export interface CaseRow {
   cycle: number;
   closed_reason: 'goal_achieved' | 'eem_request' | 'no_further_need' | 'declined' | null;
   closing_note: string | null;
+  mode?: 'live' | 'retrospective';   // retrospective = bisherige Begleitung rueckblickend nachvollzogen
+  skipped_steps?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -187,6 +190,8 @@ export interface CaseListItem extends CaseRow {
   prioritized: { id: number; goal: string; status: string }[];
   next_review: string | null;
   handover: Handover;
+  skipped?: Step[];
+  custom_count?: number;
   my_invitations?: { id: number; status: string; supporter_ok: number; role: SupportRole; goal: string }[];
 }
 
@@ -248,10 +253,22 @@ export interface Need {
 }
 export interface CaseEvent {
   id: number;
-  type: 'step' | 'progress' | 'note' | 'match';
+  type: 'step' | 'progress' | 'note' | 'match' | 'skip' | 'unskip' | 'custom' | 'custom_done';
   step: Step | null;
   body: string | null;
   user_name: string | null;
+  created_at: string;
+}
+// Individueller Schritt eines Falls (ergaenzt die acht Standardschritte).
+export interface CustomStep {
+  id: number;
+  case_id: number;
+  after_step: Step;
+  title: string;
+  description: string | null;
+  done_at: string | null;
+  done_note: string | null;
+  created_by_name?: string | null;
   created_at: string;
 }
 export interface CaseDetail {
@@ -264,6 +281,8 @@ export interface CaseDetail {
   events: CaseEvent[];
   handover: Handover;
   steps: Step[];
+  skipped?: Step[];
+  custom_steps?: CustomStep[];
 }
 export interface Candidate {
   supporter: User & { capacity_hours: number | null };
@@ -290,6 +309,7 @@ export interface Community {
   post_count: number;
   next_session: string | null;
   my_role: 'member' | 'moderator' | null;
+  invite_only?: number;          // 1 = geschlossen: Aufnahme nur durch die Moderation
 }
 export interface CommunitySession {
   id: number;

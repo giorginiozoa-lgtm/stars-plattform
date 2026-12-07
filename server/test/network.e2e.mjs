@@ -142,7 +142,7 @@ r = await call(null, 'POST', '/auth/login', { email: neu.email, password: neu.pa
 const neuToken = r.data.token;
 check('Login nach Freigabe', !!neuToken);
 r = await call(neuToken, 'GET', '/forums');
-check('Freigegebenes Konto sieht Foren', r.data.forums?.length === 5);
+check('Freigegebenes Konto sieht Foren', r.data.forums?.length === 6);
 await call(admin, 'POST', `/users/${pendingUser.id}/status`, { status: 'rejected' });
 r = await call(neuToken, 'GET', '/dashboard');
 check('Sperre wirkt sofort auch auf bestehendes Token', r.status === 403);

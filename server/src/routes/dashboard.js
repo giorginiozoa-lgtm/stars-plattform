@@ -86,8 +86,8 @@ router.get('/', authRequired, (req, res) => {
     return res.json({
       role,
       kpis: {
-        entrepreneurs: count(`SELECT COUNT(*) n FROM users WHERE role='entrepreneur'`),
-        mentors: count(`SELECT COUNT(*) n FROM users WHERE role='mentor'`),
+        entrepreneurs: count(`SELECT COUNT(*) n FROM users WHERE role='entrepreneur' AND status='active'`),
+        mentors: count(`SELECT COUNT(*) n FROM users WHERE role='mentor' AND status='active'`),
         forums: count(`SELECT COUNT(*) n FROM forums`),
         threads: count(`SELECT COUNT(*) n FROM threads`),
         comments: count(`SELECT COUNT(*) n FROM comments`),

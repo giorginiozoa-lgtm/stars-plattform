@@ -3,6 +3,7 @@ import { useAuth } from '../auth';
 import { useI18n, trx } from '../i18n';
 import { LanguageToggle } from '../components';
 import { isDemo } from '../config';
+import { STARS_LOGO, PLATFORM_NAME } from '../brand';
 
 export default function AuthScreen() {
   const { t } = useI18n();
@@ -47,22 +48,20 @@ export default function AuthScreen() {
   return (
     <div className="auth-wrap">
       <div className="auth-hero">
-        <span className="star">★</span>
-        <h1>stars</h1>
-        <p style={{ color: '#cdd9e6', fontSize: '1.1rem' }}>
-          {mode === 'login' ? t('app.tagline') : t('app.tagline')}
-        </p>
+        <h1>{PLATFORM_NAME}</h1>
+        <p>{t('app.tagline')}</p>
         <ul>
-          <li>{trx('Community-Foren für Entrepreneurs & Expert:innen', 'Community forums for entrepreneurs & experts')}</li>
-          <li>{trx('Intelligentes Frage-Experten-Matching', 'Smart question-to-expert matching')}</li>
-          <li>{trx('1:1-Mentoring per Direktnachricht', '1:1 mentoring via direct messages')}</li>
-          <li>{trx('Microlearning-Bibliothek', 'Microlearning library')}</li>
+          <li>{trx('Support Journey: vom Bedarf zur passenden Begleitung', 'Support Journey: from need to the right support')}</li>
+          <li>{trx('Communities of Practice mit Entrepreneurs und Alumni', 'Communities of practice with entrepreneurs and alumni')}</li>
+          <li>{trx('Persönliche Vorstellungen im stars-Netzwerk', 'Personal introductions within the stars network')}</li>
+          <li>{trx('Foren, Expertenfragen und Microlearning', 'Forums, expert questions and microlearning')}</li>
         </ul>
       </div>
 
       <div className="auth-form">
         <div className="auth-lang"><LanguageToggle /></div>
         <form className="card" onSubmit={submit}>
+          <img className="auth-logo" src={STARS_LOGO} alt="stars – for Leaders of the Next Generation" width={170} height={76} />
           <h2>{mode === 'login' ? t('auth.welcome') : t('auth.createAccount')}</h2>
 
           {mode === 'register' && (
@@ -76,6 +75,7 @@ export default function AuthScreen() {
                 <select value={form.role} onChange={set('role')}>
                   <option value="entrepreneur">{t('auth.role.entrepreneur')}</option>
                   <option value="mentor">{t('auth.role.mentor')}</option>
+                  <option value="team">{t('auth.role.team')}</option>
                 </select>
               </div>
               <div className="row">
@@ -125,6 +125,7 @@ export default function AuthScreen() {
                 <button type="button" className="btn-sm btn-outline" onClick={() => demo('admin@the-stars.ch')}>Admin</button>
                 <button type="button" className="btn-sm btn-outline" onClick={() => demo('anna.keller@example.com')}>Mentor:in</button>
                 <button type="button" className="btn-sm btn-outline" onClick={() => demo('amara.okafor@example.com')}>Entrepreneur:in</button>
+                <button type="button" className="btn-sm btn-outline" onClick={() => demo('bcp.team@example.com')}>{t('role.team')}</button>
               </div>
             </div>
           )}

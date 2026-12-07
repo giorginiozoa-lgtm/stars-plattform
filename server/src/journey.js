@@ -26,6 +26,29 @@ const SELF_SERVE_FORMATS = new Set(['education', 'knowledge_sharing']);
 
 export const ROLES = ['lead_mentor', 'expert', 'connector'];
 
+// Iteration 5 – Individualisierung (FA-35): Die acht Schritte sind die
+// Standardvorlage. Je Fall koennen Schritte ausgelassen (mit Begruendung) und
+// individuelle Schritte ergaenzt werden. Die Aufnahme ist immer Teil des Falls.
+export const skippedOf = (c) => String(c.skipped_steps || '').split(',').filter((s) => STEPS.includes(s));
+
+/** Naechster nicht ausgelassener Schritt nach `from` (Standard: aktueller Schritt). */
+export function nextStep(c, from = c.step) {
+  const skipped = skippedOf(c);
+  const idx = STEPS.indexOf(from);
+  if (idx < 0) return null;
+  for (let i = idx + 1; i < STEPS.length; i++) if (!skipped.includes(STEPS[i])) return STEPS[i];
+  return null;
+}
+
+export function customSteps(caseId) {
+  return db
+    .prepare(
+      `SELECT s.*, u.name AS created_by_name FROM case_custom_steps s LEFT JOIN users u ON u.id = s.created_by
+       WHERE s.case_id = ? ORDER BY s.id`
+    )
+    .all(caseId);
+}
+
 export function parseJson(s) {
   try {
     const v = JSON.parse(s || '{}');
@@ -69,8 +92,7 @@ const msg = (code, de, en) => ({ code, de, en });
  */
 export function handoverCheck(c) {
   const missing = [];
-  const idx = STEPS.indexOf(c.step);
-  const next = idx >= 0 && idx < STEPS.length - 1 ? STEPS[idx + 1] : null;
+  const next = nextStep(c);
   const needs = prioritizedNeeds(c.id, c.cycle);
 
   switch (c.step) {
@@ -149,6 +171,12 @@ export function handoverCheck(c) {
       break;
     default:
       break;
+  }
+  // Individuelle Schritte, die nach dem aktuellen Schritt eingeordnet sind,
+  // gehoeren zu dessen Uebergabe.
+  for (const s of customSteps(c.id)) {
+    if (s.after_step === c.step && !s.done_at)
+      missing.push(msg(`custom_${s.id}`, `Individueller Schritt «${s.title}» erledigt`, `Individual step “${s.title}” completed`));
   }
   return { next, missing, canAdvance: !!next && missing.length === 0 };
 }

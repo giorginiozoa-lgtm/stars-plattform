@@ -55,9 +55,10 @@ export default function Onboarding() {
 
   if (!catalog) return <Spinner />;
   const isMentor = user!.role === 'mentor';
+  const isTeam = user!.role === 'team';
   // Passende Communities zuerst (Thema der Community unter den gewaehlten Tags).
   const pickedSlugs = new Set(catalog.filter((t) => picked.has(t.id)).map((t) => t.slug));
-  const sorted = [...communities].sort((a, b) => Number(pickedSlugs.has(b.tag_slug || '')) - Number(pickedSlugs.has(a.tag_slug || '')));
+  const sorted = communities.filter((c) => !c.invite_only || c.my_role).sort((a, b) => Number(pickedSlugs.has(b.tag_slug || '')) - Number(pickedSlugs.has(a.tag_slug || '')));
   const steps = [tx('Über dich', 'About you'), tx('Community', 'Community'), tx('Erster Schritt', 'First step')];
 
   return (
@@ -85,12 +86,15 @@ export default function Onboarding() {
               <input value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} />
             </div>
             <div className="field">
-              <label>{isMentor ? tx('Funktion / Erfahrung in einem Satz', 'Role / experience in one sentence') : tx('Dein Unternehmen in einem Satz', 'Your venture in one sentence')}</label>
+              <label>{isTeam ? tx('Deine Aufgabe im Projekt in einem Satz', 'Your task in the project in one sentence')
+                : isMentor ? tx('Funktion / Erfahrung in einem Satz', 'Role / experience in one sentence') : tx('Dein Unternehmen in einem Satz', 'Your venture in one sentence')}</label>
               <input value={form.headline} onChange={(e) => setForm({ ...form, headline: e.target.value })} />
             </div>
           </div>
           <div className="field">
-            <label>{isMentor
+            <label>{isTeam
+              ? tx('Mit welchen Themen befasst du dich? (optional, bis zu 5)', 'Which topics are you working on? (optional, up to 5)')
+              : isMentor
               ? tx('Wobei kannst du helfen? (bis zu 5)', 'Where can you help? (up to 5)')
               : tx('Wobei brauchst du Unterstützung? (bis zu 5)', 'Where do you need support? (up to 5)')}</label>
             <div className="flex wrap gap-sm">
@@ -113,6 +117,7 @@ export default function Onboarding() {
           <h3>{tx('Tritt einer Community bei', 'Join a community')}</h3>
           <p className="muted">{tx('In den Communities tauschst du dich mit anderen Entrepreneurs und Alumni aus. Passende stehen oben.',
             'Communities are where you exchange with other entrepreneurs and alumni. The best matches are at the top.')}</p>
+          {sorted.length === 0 && <p className="muted">{tx('Die Communities werden gerade aufgebaut. Du findest sie später im Menü «Communities».', 'The communities are being set up. You will find them later under “Communities” in the menu.')}</p>}
           {sorted.map((c) => (
             <div key={c.id} className="flex items-center gap-sm" style={{ padding: '.5rem 0', borderBottom: '1px solid var(--border)' }}>
               <div style={{ minWidth: 0 }}>
@@ -137,7 +142,13 @@ export default function Onboarding() {
           <h3>{tx('Dein erster Schritt', 'Your first step')}</h3>
           <p className="muted">{tx('Wähle, womit du beginnen möchtest.', 'Choose where you would like to start.')}</p>
           <div className="grid grid-3">
-            {(isMentor
+            {(isTeam
+              ? [
+                  ['/journey', '➜', tx('Support Journey kennenlernen', 'Get to know the Support Journey'), tx('Aufbau der acht Schritte ansehen und Fälle führen.', 'See how the eight steps work and run cases.')],
+                  ['/communities', '◎', tx('Communities ansehen', 'Browse communities'), tx('Thematische Communities of Practice.', 'Thematic communities of practice.')],
+                  ['/dashboard', '▦', tx('Zur Übersicht', 'Go to overview'), tx('Alles auf einen Blick.', 'Everything at a glance.')],
+                ]
+              : isMentor
               ? [
                   ['/profile', '🎯', tx('Unterstützung anbieten', 'Offer support'), tx('Rollen und verfügbare Zeit festlegen, damit stars dich passend anfragen kann.', 'Set your roles and available time so stars can approach you for the right cases.')],
                   ['/mentoring', '💬', tx('Fragen beantworten', 'Answer questions'), tx('Offene Fragen von Entrepreneurs ansehen.', 'Browse open questions from entrepreneurs.')],

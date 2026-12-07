@@ -1,21 +1,24 @@
 // Iteration 2 – Fallansicht der Support Journey. Jeder Schritt endet mit einem
 // verbindlichen Output; der naechste Schritt ist erst moeglich, wenn dieser
 // vorliegt (Pruefung serverseitig, hier nur angezeigt).
+// Iteration 5: Ablauf je Fall anpassen (Schritte auslassen, individuelle
+// Schritte ergaenzen) und rueckblickende Faelle (Koordination haelt
+// Zustimmungen stellvertretend fest).
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useI18n, lx, trx } from '../i18n';
 import { Avatar, Spinner, TagPill, timeAgo } from '../components';
-import { Stepper, StepBadge } from './Journey';
+import { Stepper, StepBadge, RetroBadge } from './Journey';
 import {
-  STEP_LABEL, STEP_OUTPUT, FORMATS, formatLabel, ROLE_LABEL, ROLE_HINT, CASE_TYPE_LABEL, RATING_LABEL,
+  STEP_ORDER, STEP_LABEL, STEP_OUTPUT, FORMATS, formatLabel, ROLE_LABEL, ROLE_HINT, CASE_TYPE_LABEL, RATING_LABEL,
   RATING_CRITERIA, PROGRESS_LABEL, NEXT_STEP_LABEL, CLOSE_REASON_LABEL, QUESTIONNAIRES, answerLabel,
 } from '../journey';
 import type { CaseDetail as Detail, Need, Tag, Candidate, SupportRole, Format, Step } from '../types';
 
 type Tx = (de: string, en: string) => string;
-type Act = (method: 'post' | 'patch' | 'put', path: string, body?: unknown) => Promise<void>;
+type Act = (method: 'post' | 'patch' | 'put' | 'del', path: string, body?: unknown) => Promise<void>;
 
 const stepIndex = (s: Step) => ['intake', 'assessment', 'prioritization', 'support_plan', 'matching', 'agreement', 'implementation', 'reassessment', 'closed'].indexOf(s);
 
@@ -296,6 +299,13 @@ function MatchBlock({ n, d, act, tx, userId, reload }: { n: Need; d: Detail; act
                 <button className="btn-outline btn-sm" onClick={() => respond(m.id, false)}>{tx('Ablehnen', 'Decline')}</button>
               </div>
             )}
+            {m.status === 'invited' && isAdmin && d.case.mode === 'retrospective' && !mine && !iAmEem && (
+              <div className="flex gap-sm wrap" style={{ justifyContent: 'flex-end' }}>
+                <button className="btn-gold btn-sm" onClick={() => respond(m.id, true)}
+                  title={tx('Im Rückblick: Der Match kam zustande.', 'In retrospect: the match took place.')}>{tx('Rückblickend bestätigen', 'Confirm in retrospect')}</button>
+                <button className="btn-outline btn-sm" onClick={() => respond(m.id, false)}>{tx('Kam nicht zustande', 'Did not take place')}</button>
+              </div>
+            )}
           </div>
         );
       })}
@@ -446,6 +456,127 @@ function CloseForm({ act, caseId, tx, onCancel }: { act: Act; caseId: number; tx
   );
 }
 
+// --- Iteration 5: Ablauf dieses Falls (Standard vs. individuell) -----------------
+// Die Koordination kann den aktuellen und kuenftige Schritte auslassen (mit
+// Begruendung) und individuelle Schritte ergaenzen. Alle Beteiligten sehen die
+// individuellen Schritte und koennen sie als erledigt markieren.
+function ProcessCard({ d, act, tx }: { d: Detail; act: Act; tx: Tx }) {
+  useI18n();
+  const c = d.case;
+  const isAdmin = d.access === 'admin';
+  const closed = c.step === 'closed';
+  const skipped = d.skipped || [];
+  const custom = d.custom_steps || [];
+  const [open, setOpen] = useState(false);
+  const [skipFor, setSkipFor] = useState<Step | null>(null);
+  const [reason, setReason] = useState('');
+  const [cf, setCf] = useState({ title: '', description: '', after_step: '' });
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const safe = (p: Promise<void>) => p.catch(() => undefined);
+  const upcoming = STEP_ORDER.filter((s) => s !== 'intake' && STEP_ORDER.indexOf(s) >= STEP_ORDER.indexOf(c.step));
+  const canMark = !closed && (isAdmin || d.access === 'eem' || d.access === 'supporter');
+  if (!isAdmin && custom.length === 0 && skipped.length === 0) return null;
+
+  return (
+    <div className="card mt">
+      <div className="flex items-center gap-sm wrap">
+        <h3 style={{ margin: 0 }}>{tx('Ablauf dieses Falls', 'Process of this case')}</h3>
+        <span className="badge">{skipped.length === 0 && custom.length === 0
+          ? tx('Standard: acht Schritte', 'Standard: eight steps')
+          : `${tx('Individuell angepasst', 'Individually adapted')}: ${skipped.length} ${tx('ausgelassen', 'skipped')}, ${custom.length} ${tx('ergänzt', 'added')}`}</span>
+        {isAdmin && !closed && (
+          <button className="btn-outline btn-sm right" onClick={() => setOpen((o) => !o)}>{open ? tx('Schliessen', 'Close') : `✎ ${tx('Ablauf anpassen', 'Adapt process')}`}</button>
+        )}
+      </div>
+
+      {skipped.length > 0 && (
+        <p className="muted" style={{ margin: '.5rem 0 0' }}>
+          {tx('Ausgelassen', 'Skipped')}: {skipped.map((s) => lx(STEP_LABEL[s])).join(', ')}
+        </p>
+      )}
+
+      {custom.map((s) => (
+        <div key={s.id} className={`custom-step ${s.done_at ? 'done' : ''}`}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <b>◆ {s.title}</b> <small className="muted">· {tx('nach', 'after')} {lx(STEP_LABEL[s.after_step])}</small>
+            {s.description && <div className="muted" style={{ fontSize: '.88rem' }}>{s.description}</div>}
+            {s.done_at && <small>✓ {tx('erledigt', 'done')}{s.done_note ? `: ${s.done_note}` : ''}</small>}
+            {!s.done_at && canMark && (
+              <div className="flex gap-sm mt-sm">
+                <input value={notes[s.id] || ''} onChange={(e) => setNotes({ ...notes, [s.id]: e.target.value })} placeholder={tx('Ergebnis (optional)', 'Result (optional)')} />
+                <button className="btn-gold btn-sm" onClick={() => safe(act('post', `/journey/custom-steps/${s.id}/done`, { done: true, note: notes[s.id] || '' }))}>{tx('Erledigt', 'Done')}</button>
+              </div>
+            )}
+          </div>
+          {s.done_at && canMark && <button className="icon-btn" title={tx('Wieder öffnen', 'Reopen')} onClick={() => safe(act('post', `/journey/custom-steps/${s.id}/done`, { done: false }))}>↺</button>}
+          {isAdmin && !closed && <button className="icon-btn" title={tx('Individuellen Schritt entfernen', 'Remove individual step')} onClick={() => safe(act('del', `/journey/custom-steps/${s.id}`))}>🗑</button>}
+        </div>
+      ))}
+
+      {open && isAdmin && !closed && (
+        <div className="subcard">
+          <b>{tx('Standardschritte', 'Standard steps')}</b>
+          <small className="muted" style={{ display: 'block' }}>{tx(
+            'Passt ein Schritt nicht zu diesem Fall, kann er mit Begründung ausgelassen werden. Die Begründung steht im Verlauf.',
+            'If a step does not fit this case, it can be skipped with a reason. The reason is recorded in the history.'
+          )}</small>
+          {upcoming.map((s) => {
+            const isSkipped = skipped.includes(s);
+            return (
+              <div key={s} className="config-row">
+                <div className="grow">
+                  <b style={{ textDecoration: isSkipped ? 'line-through' : 'none' }}>{STEP_ORDER.indexOf(s) + 1} · {lx(STEP_LABEL[s])}</b>
+                  {s === c.step && <span className="badge badge-gold" style={{ marginLeft: '.4rem' }}>{tx('aktuell', 'current')}</span>}
+                  <div><small className="muted">{lx(STEP_OUTPUT[s])}</small></div>
+                </div>
+                {isSkipped ? (
+                  <button className="btn-outline btn-sm" onClick={() => safe(act('post', `/journey/cases/${c.id}/skip-step`, { step: s, skip: false }))}>{tx('Wieder aufnehmen', 'Restore')}</button>
+                ) : skipFor === s ? (
+                  <form className="flex gap-sm wrap" style={{ flex: '1 1 320px' }} onSubmit={async (ev) => {
+                    ev.preventDefault();
+                    await safe(act('post', `/journey/cases/${c.id}/skip-step`, { step: s, skip: true, reason }));
+                    setSkipFor(null); setReason('');
+                  }}>
+                    <input style={{ flex: 1, minWidth: 180 }} value={reason} onChange={(ev) => setReason(ev.target.value)} required autoFocus
+                      placeholder={tx('Begründung: Weshalb passt der Schritt hier nicht?', 'Reason: why does this step not fit here?')} />
+                    <button className="btn-gold btn-sm" type="submit">{tx('Auslassen', 'Skip')}</button>
+                    <button className="btn-ghost btn-sm" type="button" onClick={() => setSkipFor(null)}>{tx('Abbrechen', 'Cancel')}</button>
+                  </form>
+                ) : (
+                  <button className="btn-outline btn-sm" onClick={() => { setSkipFor(s); setReason(''); }}>{tx('Auslassen …', 'Skip …')}</button>
+                )}
+              </div>
+            );
+          })}
+
+          <form className="mt" onSubmit={async (ev) => {
+            ev.preventDefault();
+            await safe(act('post', `/journey/cases/${c.id}/custom-steps`, { ...cf, after_step: cf.after_step || c.step }));
+            setCf({ title: '', description: '', after_step: '' });
+          }}>
+            <b>{tx('Individuellen Schritt ergänzen', 'Add an individual step')}</b>
+            <small className="muted" style={{ display: 'block' }}>{tx(
+              'Für Meilensteine, die nur in diesem Fall vorkommen (z. B. Teilnahme an einem Symposium, Pilotprojekt). Der Schritt gehört zur Übergabe des gewählten Standardschritts.',
+              'For milestones that only occur in this case (e.g. attending a symposium, a pilot project). The step becomes part of the handover of the selected standard step.'
+            )}</small>
+            <div className="row mt-sm">
+              <div className="field"><label>{tx('Bezeichnung', 'Title')}</label>
+                <input value={cf.title} onChange={(ev) => setCf({ ...cf, title: ev.target.value })} required /></div>
+              <div className="field"><label>{tx('Einordnen nach', 'Place after')}</label>
+                <select value={cf.after_step || c.step} onChange={(ev) => setCf({ ...cf, after_step: ev.target.value })}>
+                  {STEP_ORDER.filter((s) => STEP_ORDER.indexOf(s) >= STEP_ORDER.indexOf(c.step)).map((s) => <option key={s} value={s}>{STEP_ORDER.indexOf(s) + 1} · {lx(STEP_LABEL[s])}</option>)}
+                </select></div>
+            </div>
+            <div className="field"><label>{tx('Beschreibung (optional)', 'Description (optional)')}</label>
+              <input value={cf.description} onChange={(ev) => setCf({ ...cf, description: ev.target.value })} /></div>
+            <button className="btn-gold btn-sm" type="submit">+ {tx('Schritt ergänzen', 'Add step')}</button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CaseDetail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -471,7 +602,7 @@ export default function CaseDetail() {
   const act: Act = async (method, path, body) => {
     setError(null);
     try {
-      const r = await api[method]<Detail>(path, body);
+      const r = method === 'del' ? await api.del<Detail>(path) : await api[method]<Detail>(path, body);
       if (r && (r as Detail).case) setD(r as Detail);
       else await reload();
     } catch (e) {
@@ -514,9 +645,15 @@ export default function CaseDetail() {
               {c.cycle > 1 ? ` · ${tx('Zyklus', 'Cycle')} ${c.cycle}` : ''}</small>
             {d.coordinator && <div><small>{tx('Koordination', 'Coordination')}: {d.coordinator.name}</small></div>}
           </div>
-          <span className="right"><StepBadge step={c.step} /></span>
+          <span className="right flex gap-sm items-center">{c.mode === 'retrospective' && <RetroBadge />}<StepBadge step={c.step} /></span>
         </div>
-        <Stepper step={c.step} />
+        <Stepper step={c.step} skipped={d.skipped} custom={d.custom_steps} />
+        {c.mode === 'retrospective' && d.access !== 'invited' && (
+          <div className="notice" style={{ marginBottom: '.6rem' }}>{tx(
+            'Rückblickender Fall: Das Projektteam vollzieht die bisherige Begleitung nach. Es werden keine Benachrichtigungen verschickt; Zustimmungen und Matches hält die Koordination stellvertretend fest.',
+            'Retrospective case: the project team retraces the support so far. No notifications are sent; the coordination team records consents and matches on behalf of those involved.'
+          )}</div>
+        )}
 
         {!closed && d.access !== 'invited' && (
           <div className={`handover ${d.handover.canAdvance ? 'ok' : ''}`}>
@@ -558,6 +695,8 @@ export default function CaseDetail() {
           </div>
         )}
       </div>
+
+      {d.access !== 'invited' && <ProcessCard d={d} act={act} tx={tx} />}
 
       {d.access === 'invited' && (
         <div className="notice mt">{tx(
@@ -659,6 +798,13 @@ export default function CaseDetail() {
                 : <button className="btn-gold btn-sm" onClick={() => safe(act('post', `/journey/cases/${c.id}/plan-consent`))}>{tx('Supportplan zustimmen', 'Agree to support plan')}</button>}
             </div>
           )}
+          {isAdmin && !isEem && c.mode === 'retrospective' && c.step === 'support_plan' && (
+            <div className="handover mt">
+              {c.plan_consent_at
+                ? <small>✓ {tx('Zustimmung zum Supportplan rückblickend erfasst.', 'Consent to the support plan recorded in retrospect.')}</small>
+                : <button className="btn-gold btn-sm" onClick={() => safe(act('post', `/journey/cases/${c.id}/plan-consent`))}>{tx('Zustimmung rückblickend erfassen', 'Record consent in retrospect')}</button>}
+            </div>
+          )}
           {history.length > 0 && (
             <div className="mt">
               <button className="btn-ghost btn-sm" onClick={() => setShowHistory((s) => !s)}>{showHistory ? '▲' : '▼'} {tx('Frühere Zyklen', 'Earlier cycles')} ({history.length})</button>
@@ -689,6 +835,10 @@ export default function CaseDetail() {
                 <small className="muted">{timeAgo(e.created_at, locale)} · {e.user_name || 'stars'}</small>
                 <div>
                   {e.type === 'step' && e.step && <b>{lx(STEP_LABEL[e.step])}{e.body ? ': ' : ''}</b>}
+                  {e.type === 'skip' && e.step && <b>{tx('Schritt ausgelassen', 'Step skipped')} – {lx(STEP_LABEL[e.step])}: </b>}
+                  {e.type === 'unskip' && e.step && <b>{tx('Schritt wieder aufgenommen', 'Step restored')} – {lx(STEP_LABEL[e.step])}</b>}
+                  {e.type === 'custom' && <b>{tx('Individueller Schritt ergänzt', 'Individual step added')}: </b>}
+                  {e.type === 'custom_done' && <span className="badge badge-resolved">{tx('Individueller Schritt erledigt', 'Individual step done')}</span>}
                   {e.type === 'progress' && <span className="badge badge-resolved">{tx('Fortschritt', 'Progress')}</span>}{' '}
                   {e.body}
                 </div>

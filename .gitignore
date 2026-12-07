@@ -8,3 +8,4 @@ stars-Prototyp-Demo.html
 *.sqlite.snapshot
 .env
 .env.*
+*.before-validation-reset

@@ -1,6 +1,9 @@
 // Produktionsstart fuer den Testbetrieb (z.B. Render): stellt zuerst die
 // gesicherte Datenbank wieder her, befuellt eine leere Datenbank mit den
 // Demo-Daten und startet dann die API inkl. ausgeliefertem Frontend.
+// Eine bestehende Datenbank wird einmalig fuer die Validierung bereinigt
+// (reset.js: fiktive Demo-Personen und bisherige Eintraege entfernen).
+//   VALIDATION_RESET 'false' ueberspringt diese Bereinigung
 //   ADMIN_PASSWORD  ersetzt das Demo-Passwort des Admin-Kontos (dringend empfohlen)
 //   SEED_ON_EMPTY   'false' verhindert das Befuellen mit Demo-Daten
 import { restore, backupEnabled } from './backup.js';
@@ -24,6 +27,9 @@ const users = db.prepare('SELECT COUNT(*) n FROM users').get().n;
 if (users === 0 && process.env.SEED_ON_EMPTY !== 'false') {
   console.log('Leere Datenbank – Demo-Daten werden angelegt …');
   await import('./seed.js');
+} else if (users > 0 && process.env.VALIDATION_RESET !== 'false') {
+  const { runValidationReset } = await import('./reset.js');
+  runValidationReset();
 }
 if (process.env.ADMIN_PASSWORD) {
   const { hashPassword } = await import('./auth.js');

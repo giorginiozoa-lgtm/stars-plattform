@@ -44,9 +44,12 @@ export function authRequired(req, res, next) {
   }
   // Nur freigegebene Konten duerfen die Plattform nutzen; der Status wird bei
   // jeder Anfrage geprueft, damit eine Sperre sofort wirkt.
-  const row = db.prepare('SELECT status FROM users WHERE id = ?').get(req.user.id);
+  const row = db.prepare('SELECT status, role, can_coordinate FROM users WHERE id = ?').get(req.user.id);
   if (!row) return res.status(401).json({ error: 'Konto nicht gefunden' });
   if (row.status !== 'active') return res.status(403).json({ error: statusMessage(row.status), code: row.status });
+  // Rolle und Koordinationsrecht aus der Datenbank, damit Aenderungen sofort gelten.
+  req.user.role = row.role;
+  req.user.can_coordinate = row.role === 'admin' || !!row.can_coordinate;
   try { touchPresence(req.user.id); } catch { /* Online-Status ist nicht kritisch */ }
   next();
 }
@@ -59,6 +62,14 @@ export function requireRole(...roles) {
     }
     next();
   };
+}
+
+// Programmkoordination: Administration oder Konto mit Koordinationsrecht
+// (z.B. BCP-Team). Fuehrt Support Journeys und verwaltet Communities.
+export const isCoordinator = (req) => !!req.user && (req.user.role === 'admin' || !!req.user.can_coordinate);
+export function requireCoordinator(req, res, next) {
+  if (!isCoordinator(req)) return res.status(403).json({ error: 'Keine Berechtigung' });
+  next();
 }
 
 export function statusMessage(status) {

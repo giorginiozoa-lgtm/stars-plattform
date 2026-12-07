@@ -14,7 +14,7 @@ console.log('Bestehende Daten werden zurückgesetzt …');
 for (const t of [
   'feedback', 'event_registrations', 'events', 'session_requests', 'intro_request_tags', 'intro_requests',
   'session_attendees', 'community_sessions', 'community_posts', 'community_members', 'communities',
-  'case_events', 'reviews', 'agreements', 'case_matches', 'matching_briefs', 'plan_items',
+  'meta', 'case_custom_steps', 'case_events', 'reviews', 'agreements', 'case_matches', 'matching_briefs', 'plan_items',
   'need_tags', 'needs', 'cases', 'eem_profiles',
   'notifications', 'learning_progress', 'module_tags', 'learning_modules',
   'messages', 'conversations', 'matches', 'question_tags', 'questions',
@@ -848,11 +848,22 @@ db.prepare(
    VALUES (?, 'system', 'Willkommen bei stars', 'Dein Konto wurde erfolgreich erstellt.', '/dashboard', datetime('now','-1 days'))`
 ).run(entIds['amara.okafor@example.com']);
 
+// Iteration 5: Demo-Konto «Projektteam» mit Koordinationsrecht (fuehrt Support
+// Journeys und verwaltet Communities, ohne Admin zu sein).
+const teamUser = addUser({
+  email: 'bcp.team@example.com', name: 'BCP Team (Demo)', role: 'team', country: 'Schweiz', region: 'Europe',
+  headline: 'Projektteam: Validierung der Plattform',
+  bio: 'Demo-Konto mit Koordinationsrecht: führt Support Journeys und verwaltet Communities.', languages: 'de,en',
+  avatar: 'BCP-Team', ago: '-10 days',
+});
+db.prepare(`UPDATE users SET can_coordinate = 1, onboarded_at = datetime('now') WHERE id = ?`).run(teamUser);
+
 console.log('\nSeed abgeschlossen.\n');
 console.log('Demo-Logins (Passwort für alle: stars1234):');
 console.log('  Admin:        admin@the-stars.ch');
 console.log('  Mentor:in:    anna.keller@example.com');
 console.log('  Entrepreneur: amara.okafor@example.com');
+console.log('  Projektteam:  bcp.team@example.com (Koordinationsrecht)');
 console.log('  Weitere: kwame.mensah@example.com (Matching), fatima.zahra@example.com (offene Einladung)');
 console.log('  Iteration 3: vedika.murarka@example.com (Intro-Anfrage, Pitch & Learn, Förderplatz)');
 console.log('               nonzuzo.makanda@example.com, prasanna.karki@example.com, joyce.rugano@example.com, taonga.chanda@example.com (Intro-Anfragen)');

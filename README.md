@@ -84,10 +84,42 @@ npm run seed && npm start          # in einem Terminal
 node server/test/network.e2e.mjs   # 32 Prüfungen der Iteration 3
 ```
 
+### Iteration 5 – Vorbereitung der Validierung (Dezember 2026)
+
+Umsetzung der Rückmeldung des Auftraggebers vom 2. Dezember 2026 zum Start der
+Validierung durch das BCP-Team:
+
+- **Bereinigter Testbetrieb** (`server/src/reset.js`): Beim nächsten
+  Produktionsstart (`npm run start:prod`) werden einmalig alle fiktiven
+  Demo-Konten (`@example.com`) und alle bisherigen Einträge gelöscht (Foren,
+  Fragen, Nachrichten, Fälle, Communities, Intro-Anfragen, Anmeldungen).
+  Erhalten bleiben Konten realer Personen, die Struktur (Foren, Fachgebiete,
+  Lernmodule, Veranstaltungen), Feedback realer Personen und gesperrte Profile
+  realer Entrepreneurs ohne eigenes Konto. Vorher entsteht ein Schnappschuss
+  `data.sqlite.before-validation-reset`; `VALIDATION_RESET=false` überspringt
+  die Bereinigung. Lokale Entwicklung und Demo-Version behalten die Demo-Daten.
+- **Support Journey**: Leitfaden zum Aufbau der acht Schritte; die Koordination
+  eröffnet Fälle für Entrepreneurs, auch **rückblickend** (keine
+  Benachrichtigungen, Zustimmungen stellvertretend); je Fall lassen sich
+  Schritte mit Begründung **auslassen** und **individuelle Schritte** ergänzen.
+- **Communities**: anlegen, bearbeiten, löschen, Personen aufnehmen, Moderation
+  bestimmen, Community schliessen.
+- **Rollen**: neue Rolle «Projektteam» (stars, BCP-Studierende) und
+  **Koordinationsrecht** (Support Journeys führen, Communities verwalten),
+  erteilt unter «Registrierungen»; dort lassen sich auch Konten löschen.
+- **Erscheinungsbild**: Corporate Design von stars (Rot, Logo oben links).
+- **Sprache**: Die Plattform startet auf Englisch (Hauptsprache des Projekts);
+  der Übersetzen-Knopf übersetzt aus jeder Sprache in die Sprache der Oberfläche.
+
+```bash
+# frischer Seed, Server mit REQUIRE_APPROVAL=false
+node server/test/validation.e2e.mjs   # 44 Prüfungen der Iteration 5
+```
+
 ### Sprachen
 
 Die Oberfläche ist in 16 Sprachen wählbar (Auswahl oben rechts und auf der
-Anmeldeseite; ohne Wahl gilt die Browsersprache): English, Deutsch, Français,
+Anmeldeseite; ohne Wahl gilt Englisch): English, Deutsch, Français,
 Español, Português, العربية, हिन्दी, বাংলা, नेपाली, اردو, Kiswahili, አማርኛ,
 Tiếng Việt, Bahasa Indonesia, 中文, Türkçe. Arabisch und Urdu werden von rechts
 nach links dargestellt.
@@ -250,6 +282,7 @@ Passwort für **alle** Konten: `stars1234`
 | Administration  | `admin@the-stars.ch`          |
 | Expert:in/Mentor| `anna.keller@example.com`     |
 | Entrepreneur:in | `amara.okafor@example.com`    |
+| Projektteam mit Koordinationsrecht | `bcp.team@example.com` |
 | Entrepreneur:in (Fall im Matching) | `kwame.mensah@example.com` |
 | Entrepreneur:in (Priorisierung)    | `linh.tran@example.com`    |
 | Expert:in mit offener Anfrage      | `fatima.zahra@example.com` |

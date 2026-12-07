@@ -26,7 +26,7 @@ export function initSchema() {
     email         TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     name          TEXT NOT NULL,
-    role          TEXT NOT NULL CHECK (role IN ('entrepreneur','mentor','admin')),
+    role          TEXT NOT NULL CHECK (role IN ('entrepreneur','mentor','admin','team')),
     country       TEXT,
     region        TEXT,               -- z.B. 'Sub-Saharan Africa'
     headline      TEXT,               -- kurze Rolle/Position
@@ -436,6 +436,33 @@ export function initSchema() {
     updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  -- ===========================================================================
+  -- Iteration 5: Vorbereitung der Validierung (Feedback Auftraggeber, Dez. 2026)
+  -- ===========================================================================
+
+  -- Einmalige Betriebsmarken (z.B. «Plattform fuer die Validierung bereinigt»).
+  CREATE TABLE IF NOT EXISTS meta (
+    key        TEXT PRIMARY KEY,
+    value      TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  -- Individuelle Schritte eines Falls (FA-35): ergaenzen die acht Standard-
+  -- schritte um fallspezifische Meilensteine. Ein offener individueller Schritt
+  -- gehoert zur Uebergabe des Standardschritts, nach dem er eingeordnet ist.
+  CREATE TABLE IF NOT EXISTS case_custom_steps (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id     INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    after_step  TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    description TEXT,
+    done_at     TEXT,
+    done_note   TEXT,
+    created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_custom_case     ON case_custom_steps(case_id);
+
   CREATE INDEX IF NOT EXISTS idx_intro_req       ON intro_requests(requester_id);
   CREATE INDEX IF NOT EXISTS idx_intro_supp      ON intro_requests(supporter_id);
   CREATE INDEX IF NOT EXISTS idx_feedback_user   ON feedback(user_id);
@@ -482,11 +509,57 @@ export function initSchema() {
   addColumnIfMissing('users', 'show_online', 'INTEGER NOT NULL DEFAULT 1');  // Online-Status fuer andere sichtbar
   addColumnIfMissing('messages', 'delivered_at', 'TEXT');                    // Nachricht beim Gegenueber angekommen
   addColumnIfMissing('notifications', 'emailed_at', 'TEXT');                 // E-Mail zu dieser Benachrichtigung versandt
+  // Iteration 5: Koordinationsrecht (Support Journeys und Communities fuehren,
+  // ohne Admin zu sein), Rolle «Projektteam», rueckblickende Faelle,
+  // ausgelassene Schritte je Fall und geschlossene Communities.
+  addColumnIfMissing('users', 'can_coordinate', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('cases', 'mode', "TEXT NOT NULL DEFAULT 'live'");       // 'live' | 'retrospective'
+  addColumnIfMissing('cases', 'skipped_steps', 'TEXT');                      // kommagetrennt, z.B. 'agreement'
+  addColumnIfMissing('communities', 'invite_only', 'INTEGER NOT NULL DEFAULT 0');
+  extendUserRoles();
   ensureGeneralForum();
   extendSessionFormats();
   renameDemoPersona();
   extendEventKinds();
   ensureExchangePilot();
+}
+
+// Rolle 'team' (stars-Projektteam, BCP-Studierende): Personen, die weder
+// Entrepreneur:in noch Expert:in sind. Sie erscheinen nicht im Verzeichnis der
+// Expert:innen und werden nicht gematcht. Neuaufbau der Tabelle wie bei
+// extendSessionFormats (CHECK laesst sich nicht per ALTER TABLE aendern).
+function extendUserRoles() {
+  const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'`).get();
+  if (!row || row.sql.includes("'team'")) return;
+  const sql = row.sql.replace("'entrepreneur','mentor','admin')", "'entrepreneur','mentor','admin','team')");
+  if (sql === row.sql) return; // unerwartetes Schema: lieber nichts aendern
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec('PRAGMA legacy_alter_table = ON;');
+  try {
+    withTx(() => {
+      db.exec(`ALTER TABLE users RENAME TO users_old;`);
+      db.exec(sql);
+      db.exec(`INSERT INTO users SELECT * FROM users_old;`);
+      db.exec(`DROP TABLE users_old;`);
+    });
+  } finally {
+    db.exec('PRAGMA legacy_alter_table = OFF;');
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
+export function getMeta(key) {
+  try {
+    return db.prepare('SELECT value FROM meta WHERE key = ?').get(key)?.value ?? null;
+  } catch {
+    return null; // Tabelle existiert noch nicht (vor initSchema)
+  }
+}
+export function setMeta(key, value) {
+  db.prepare(
+    `INSERT INTO meta (key, value, updated_at) VALUES (?, ?, datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(key, value);
 }
 
 // Ort fuer einfache Fragen: ein allgemeines Forum, das vor den Themenforen

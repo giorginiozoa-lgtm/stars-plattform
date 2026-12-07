@@ -1,8 +1,10 @@
 // Iteration 2 – Communities of Practice (FA-20, DP10): Gruppen mit gemeinsamer
 // Domaene, Peer-Austausch und terminierten Knowledge-Sharing-Sessions.
+// Iteration 5 (FA-37): Die Programmkoordination baut Communities gezielt auf –
+// anlegen, Personen aufnehmen, Moderation bestimmen, Community schliessen.
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useI18n, dateLocale, lx, trx } from '../i18n';
 import { Avatar, RoleBadge, Spinner, timeAgo, useFocusTarget } from '../components';
@@ -29,6 +31,7 @@ export function CommunityCard({ c }: { c: Community }) {
     <div className="card card-hover" style={{ cursor: 'pointer' }} onClick={() => nav(`/communities/${c.id}`)}>
       <div className="flex items-center gap-sm">
         <h3 style={{ margin: 0 }}>{loc(c, 'name')}</h3>
+        {!!c.invite_only && <span className="badge" title={tx('Geschlossene Community: Aufnahme durch die Moderation', 'Closed community: admission by the moderators')}>🔒</span>}
         {c.my_role && <span className="badge badge-resolved right">{c.my_role === 'moderator' ? tx('Moderation', 'Moderator') : tx('Mitglied', 'Member')}</span>}
       </div>
       <p className="muted" style={{ margin: '.4rem 0' }}>{loc(c, 'description')}</p>
@@ -49,7 +52,9 @@ export default function Communities() {
   const [list, setList] = useState<Community[] | null>(null);
   const [tags, setTags] = useState<Tag[]>([]);
   const [show, setShow] = useState(false);
-  const [f, setF] = useState({ name_de: '', name_en: '', description_de: '', tag_id: '' });
+  const [f, setF] = useState({ name_en: '', name_de: '', description_en: '', tag_id: '', invite_only: false });
+  const nav = useNavigate();
+  const canManage = user!.role === 'admin' || !!user!.can_coordinate;
 
   async function load() {
     setList((await api.get<{ communities: Community[] }>('/communities')).communities);
@@ -61,10 +66,10 @@ export default function Communities() {
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    await api.post('/communities', { ...f, tag_id: f.tag_id ? Number(f.tag_id) : null });
+    const r = await api.post<{ id: number }>('/communities', { ...f, tag_id: f.tag_id ? Number(f.tag_id) : null });
     setShow(false);
-    setF({ name_de: '', name_en: '', description_de: '', tag_id: '' });
-    load();
+    setF({ name_en: '', name_de: '', description_en: '', tag_id: '', invite_only: false });
+    nav(`/communities/${r.id}`);
   }
 
   if (!list) return <Spinner />;
@@ -80,20 +85,25 @@ export default function Communities() {
             'Entrepreneurs and alumni support each other with experience and networks – the first place for questions before individual support is needed.'
           )}</p>
         </div>
-        {user!.role === 'admin' && <button className="btn-gold right" onClick={() => setShow((s) => !s)}>+ Community</button>}
+        {canManage && <button className="btn-gold right" onClick={() => setShow((s) => !s)}>+ Community</button>}
       </div>
       {show && (
         <form className="card" onSubmit={create}>
           <div className="row">
-            <div className="field"><label>Name (DE)</label><input value={f.name_de} onChange={(e) => setF({ ...f, name_de: e.target.value })} required /></div>
-            <div className="field"><label>Name (EN)</label><input value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} /></div>
+            <div className="field"><label>{tx('Name (Englisch)', 'Name (English)')}</label><input value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} required /></div>
+            <div className="field"><label>{tx('Name (Deutsch, optional)', 'Name (German, optional)')}</label><input value={f.name_de} onChange={(e) => setF({ ...f, name_de: e.target.value })} /></div>
             <div className="field"><label>{tx('Domäne', 'Domain')}</label>
               <select value={f.tag_id} onChange={(e) => setF({ ...f, tag_id: e.target.value })}>
                 <option value="">–</option>
                 {tags.filter((t) => t.category === 'domain' || t.category === 'market').map((t) => <option key={t.id} value={t.id}>{loc(t, 'name')}</option>)}
               </select></div>
           </div>
-          <div className="field"><label>{tx('Beschreibung', 'Description')}</label><textarea value={f.description_de} onChange={(e) => setF({ ...f, description_de: e.target.value })} /></div>
+          <div className="field"><label>{tx('Beschreibung: Thema und Ziel der Community', 'Description: topic and purpose of the community')}</label><textarea value={f.description_en} onChange={(e) => setF({ ...f, description_en: e.target.value })} /></div>
+          <label className="switch-row">
+            <input type="checkbox" checked={f.invite_only} onChange={(e) => setF({ ...f, invite_only: e.target.checked })} />
+            {tx('Geschlossene Community: Die Moderation nimmt die Mitglieder auf, Inhalte sehen nur Mitglieder.', 'Closed community: the moderators admit the members, only members see the content.')}
+          </label>
+          <small className="muted" style={{ display: 'block', marginBottom: '.6rem' }}>{tx('Nach dem Anlegen kannst du Mitglieder aufnehmen und die Moderation bestimmen.', 'After creating it you can admit members and appoint the moderators.')}</small>
           <button className="btn-gold" type="submit">{tx('Anlegen', 'Create')}</button>
         </form>
       )}
@@ -103,8 +113,20 @@ export default function Communities() {
           <div className="grid grid-2">{mine.map((c) => <CommunityCard key={c.id} c={c} />)}</div>
         </>
       )}
-      <h3 className="mt">{tx('Weitere Communities', 'More communities')}</h3>
-      <div className="grid grid-2">{others.map((c) => <CommunityCard key={c.id} c={c} />)}</div>
+      {list.length === 0 && !show && (
+        <div className="card">
+          <h3>{tx('Noch keine Communities', 'No communities yet')}</h3>
+          <p className="muted" style={{ margin: 0 }}>{canManage
+            ? tx('Lege die erste thematische Community an, nimm die Mitglieder auf und bestimme die Moderation.', 'Create the first thematic community, admit the members and appoint the moderators.')
+            : tx('Die thematischen Communities werden gerade aufgebaut. Du wirst benachrichtigt, sobald du in eine Community aufgenommen wirst.', 'The thematic communities are being set up. You will be notified as soon as you are admitted to one.')}</p>
+        </div>
+      )}
+      {others.length > 0 && (
+        <>
+          <h3 className="mt">{mine.length > 0 ? tx('Weitere Communities', 'More communities') : tx('Communities', 'Communities')}</h3>
+          <div className="grid grid-2">{others.map((c) => <CommunityCard key={c.id} c={c} />)}</div>
+        </>
+      )}
     </div>
   );
 }
@@ -116,6 +138,85 @@ interface DetailResp {
   posts: CommunityPost[];
   sessionRequests?: SessionRequest[];
   canModerate: boolean;
+  canManage?: boolean;     // Programmkoordination: bearbeiten, schliessen, loeschen
+  restricted?: boolean;    // geschlossene Community, Inhalte nur fuer Mitglieder
+}
+
+interface MemberCandidate { id: number; name: string; role: Role; country: string | null }
+
+// Iteration 5 (FA-37): Verwaltung durch die Moderation – Personen aufnehmen,
+// Rollen setzen, Angaben bearbeiten; loeschen kann nur die Koordination.
+function ManagePanel({ communityId, d, reload }: { communityId: string; d: DetailResp; reload: () => void }) {
+  const { t } = useI18n();
+  const tx = trx;
+  const nav = useNavigate();
+  const c = d.community;
+  const [cands, setCands] = useState<MemberCandidate[]>([]);
+  const [add, setAdd] = useState({ user_id: '', role: 'member' });
+  const [edit, setEdit] = useState(false);
+  const [f, setF] = useState({ name_en: c.name_en, name_de: c.name_de, description_en: c.description_en || '', invite_only: !!c.invite_only });
+  const [error, setError] = useState('');
+
+  const loadCands = () => api.get<{ users: MemberCandidate[] }>(`/communities/${communityId}/candidates`).then((r) => setCands(r.users));
+  useEffect(() => { loadCands(); }, [communityId, d.members.length]);
+
+  async function run(p: Promise<unknown>) {
+    setError('');
+    try { await p; reload(); } catch (err) { setError(err instanceof ApiError ? err.message : String(err)); }
+  }
+
+  return (
+    <div className="card mt">
+      <div className="flex items-center gap-sm">
+        <h3 style={{ margin: 0 }}>{tx('Community verwalten', 'Manage community')}</h3>
+        <button className="btn-outline btn-sm right" onClick={() => setEdit((s) => !s)}>{edit ? tx('Schliessen', 'Close') : `✎ ${tx('Bearbeiten', 'Edit')}`}</button>
+      </div>
+      {edit && (
+        <form className="subcard" onSubmit={async (e) => {
+          e.preventDefault();
+          await run(api.patch(`/communities/${communityId}`, { ...f, description_de: f.description_en }));
+          setEdit(false);
+        }}>
+          <div className="row">
+            <div className="field"><label>{tx('Name (Englisch)', 'Name (English)')}</label><input value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} required /></div>
+            <div className="field"><label>{tx('Name (Deutsch, optional)', 'Name (German, optional)')}</label><input value={f.name_de} onChange={(e) => setF({ ...f, name_de: e.target.value })} /></div>
+          </div>
+          <div className="field"><label>{tx('Beschreibung: Thema und Ziel der Community', 'Description: topic and purpose of the community')}</label><textarea value={f.description_en} onChange={(e) => setF({ ...f, description_en: e.target.value })} /></div>
+          <label className="switch-row">
+            <input type="checkbox" checked={f.invite_only} onChange={(e) => setF({ ...f, invite_only: e.target.checked })} />
+            {tx('Geschlossene Community: Die Moderation nimmt die Mitglieder auf, Inhalte sehen nur Mitglieder.', 'Closed community: the moderators admit the members, only members see the content.')}
+          </label>
+          <div className="flex gap-sm mt-sm">
+            <button className="btn-gold btn-sm" type="submit">{tx('Speichern', 'Save')}</button>
+            {d.canManage && (
+              <button className="btn-ghost btn-sm right" type="button" onClick={async () => {
+                if (!window.confirm(tx('Community mit allen Beiträgen und Sessions endgültig löschen?', 'Permanently delete this community with all posts and sessions?'))) return;
+                try { await api.del(`/communities/${communityId}`); nav('/communities'); } catch (err) { setError(err instanceof ApiError ? err.message : String(err)); }
+              }}>🗑 {tx('Community löschen', 'Delete community')}</button>
+            )}
+          </div>
+        </form>
+      )}
+      <form className="flex gap-sm wrap mt-sm" onSubmit={async (e) => {
+        e.preventDefault();
+        if (!add.user_id) return;
+        await run(api.post(`/communities/${communityId}/members`, { user_id: Number(add.user_id), role: add.role }));
+        setAdd({ user_id: '', role: 'member' });
+      }}>
+        <select style={{ flex: '2 1 200px' }} value={add.user_id} onChange={(e) => setAdd({ ...add, user_id: e.target.value })} aria-label={tx('Person aufnehmen', 'Admit a person')} required>
+          <option value="">{tx('– Person aufnehmen –', '– admit a person –')}</option>
+          {cands.map((u) => <option key={u.id} value={u.id}>{u.name} · {t('role.' + u.role)}{u.country ? ` · ${u.country}` : ''}</option>)}
+        </select>
+        <select style={{ flex: '1 1 130px' }} value={add.role} onChange={(e) => setAdd({ ...add, role: e.target.value })} aria-label={tx('Rolle', 'Role')}>
+          <option value="member">{tx('Mitglied', 'Member')}</option>
+          <option value="moderator">{tx('Moderation', 'Moderator')}</option>
+        </select>
+        <button className="btn-gold btn-sm" type="submit">{tx('Aufnehmen', 'Admit')}</button>
+      </form>
+      <small className="muted">{tx('Aufgenommene Personen werden benachrichtigt. Rollen und Mitgliedschaften änderst du in der Mitgliederliste.', 'Admitted people are notified. You change roles and memberships in the member list.')}</small>
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
 }
 
 const REQ_STATUS: Record<SessionRequest['status'], { de: string; en: string }> = {
@@ -199,6 +300,7 @@ export function CommunityDetail() {
   if (!d) return <Spinner />;
   const c = d.community;
   const member = !!c.my_role;
+  const closedCommunity = !!c.invite_only;
   const nowIso = new Date().toISOString().slice(0, 16).replace('T', ' ');
   const upcoming = d.sessions.filter((s) => s.starts_at >= nowIso).reverse();
   const past = d.sessions.filter((s) => s.starts_at < nowIso);
@@ -211,15 +313,22 @@ export function CommunityDetail() {
           <h1>{loc(c, 'name')}</h1>
           <p>{loc(c, 'description')}</p>
         </div>
-        <span className="right">
+        <span className="right flex gap-sm items-center">
+          {closedCommunity && <span className="badge">🔒 {tx('Geschlossen', 'Closed')}</span>}
           {member
             ? <button className="btn-outline" onClick={async () => { await api.post(`/communities/${id}/leave`); load(); }}>{tx('Verlassen', 'Leave')}</button>
-            : <button className="btn-gold" onClick={async () => { await api.post(`/communities/${id}/join`); load(); }}>{tx('Beitreten', 'Join')}</button>}
+            : (!closedCommunity || d.canModerate) && <button className="btn-gold" onClick={async () => { await api.post(`/communities/${id}/join`); load(); }}>{tx('Beitreten', 'Join')}</button>}
         </span>
       </div>
+      {d.restricted && (
+        <div className="notice">{tx(
+          'Diese Community ist geschlossen. Die Moderation nimmt die Mitglieder auf; Beiträge und Sessions sehen nur Mitglieder.',
+          'This community is closed. The moderators admit the members; only members see posts and sessions.'
+        )}</div>
+      )}
 
       <div className="grid grid-2" style={{ gridTemplateColumns: '2fr 1fr' }}>
-        <div>
+        <div style={d.restricted ? { display: 'none' } : undefined}>
           <div className="card">
             <div className="flex items-center">
               <h3 style={{ margin: 0 }}>{tx('Sessions', 'Sessions')}</h3>
@@ -257,6 +366,8 @@ export function CommunityDetail() {
             {past.length > 0 && <small className="muted">{tx('Vergangen', 'Past')}: {past.map((s) => s.title).join(', ')}</small>}
           </div>
 
+          {d.canModerate && <ManagePanel communityId={id!} d={d} reload={load} />}
+
           <SlotRequests communityId={id!} d={d} reload={load} />
 
           <div className="card mt">
@@ -266,7 +377,9 @@ export function CommunityDetail() {
                 <input value={post} onChange={(e) => setPost(e.target.value)} placeholder={tx('Frage oder Erfahrung teilen …', 'Share a question or experience …')} required />
                 <button className="btn-gold" type="submit">{tx('Posten', 'Post')}</button>
               </form>
-            ) : <p className="notice">{tx('Tritt der Community bei, um mitzudiskutieren.', 'Join the community to take part.')}</p>}
+            ) : <p className="notice">{closedCommunity
+              ? tx('Nur Mitglieder können mitdiskutieren. Die Moderation nimmt die Mitglieder auf.', 'Only members can take part. The moderators admit the members.')
+              : tx('Tritt der Community bei, um mitzudiskutieren.', 'Join the community to take part.')}</p>}
             {d.posts.length === 0 && <p className="muted mt-sm">{tx('Noch keine Beiträge.', 'No posts yet.')}</p>}
             {d.posts.map((p) => (
               <div key={p.id} className="post comment">
@@ -282,14 +395,27 @@ export function CommunityDetail() {
 
         <div className="card">
           <h3>{tx('Mitglieder', 'Members')} ({d.members.length})</h3>
+          {d.members.length === 0 && <p className="muted">{tx('Noch keine Mitglieder.', 'No members yet.')}</p>}
           {d.members.map((m) => (
-            <div key={m.id} className="flex items-center gap-sm" style={{ margin: '.45rem 0' }}>
+            <div key={m.id} className="member-row">
               <Avatar name={m.name} seed={m.avatar_seed} size="sm" />
-              <div style={{ minWidth: 0 }}>
+              <div className="grow">
                 <div className="clamp" style={{ fontSize: '.88rem', fontWeight: 600 }}>{m.name}</div>
-                <small>{m.role === 'moderator' ? tx('Moderation', 'Moderator') : m.country}</small>
+                <small>{m.role === 'moderator' ? <b>{tx('Moderation', 'Moderator')}</b> : m.country}</small>
               </div>
-              <span className="right"><RoleBadge role={m.user_role} /></span>
+              {d.canModerate ? (
+                <>
+                  <button className="icon-btn" title={m.role === 'moderator' ? tx('Moderation entziehen', 'Remove moderator role') : tx('Zur Moderation machen', 'Make moderator')}
+                    onClick={async () => { await api.post(`/communities/${id}/members`, { user_id: m.id, role: m.role === 'moderator' ? 'member' : 'moderator' }); load(); }}>
+                    {m.role === 'moderator' ? '★' : '☆'}
+                  </button>
+                  <button className="icon-btn" title={tx('Aus der Community entfernen', 'Remove from community')}
+                    onClick={async () => {
+                      if (!window.confirm(`${tx('Aus der Community entfernen?', 'Remove from the community?')} ${m.name}`)) return;
+                      await api.del(`/communities/${id}/members/${m.id}`); load();
+                    }}>✕</button>
+                </>
+              ) : <RoleBadge role={m.user_role} />}
             </div>
           ))}
         </div>

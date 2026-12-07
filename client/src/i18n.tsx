@@ -62,22 +62,22 @@ export function dateLocale(): string {
   return current === 'de' ? 'de-CH' : current === 'en' ? 'en-GB' : current;
 }
 
+// Hauptsprache des EEM-Projekts ist Englisch: Die Plattform startet auf
+// Englisch, unabhaengig von der Browsersprache. Wer eine andere Sprache
+// waehlt, behaelt sie (gespeichert im Browser).
+export const MAIN_LANGUAGE = 'en';
 function initialLocale(): Locale {
   try {
     const saved = localStorage.getItem('stars_locale');
     if (saved && SUPPORTED.has(saved)) return saved;
   } catch { /* ignore */ }
-  for (const l of navigator.languages || [navigator.language]) {
-    const code = (l || '').slice(0, 2).toLowerCase();
-    if (SUPPORTED.has(code)) return code;
-  }
-  return 'en';
+  return MAIN_LANGUAGE;
 }
 
 
 const dict: Record<string, { de: string; en: string }> = {
   'app.name': { de: 'stars', en: 'stars' },
-  'app.tagline': { de: 'for Leaders of the Next Generation', en: 'for Leaders of the Next Generation' },
+  'app.tagline': { de: 'Die Plattform für Entrepreneurs in Emerging Markets und das stars-Netzwerk.', en: 'The platform for entrepreneurs in emerging markets and the stars network.' },
   'nav.dashboard': { de: 'Dashboard', en: 'Dashboard' },
   'nav.community': { de: 'Foren', en: 'Forums' },
   'nav.communities': { de: 'Communities', en: 'Communities' },
@@ -101,6 +101,7 @@ const dict: Record<string, { de: string; en: string }> = {
   'auth.role': { de: 'Ich bin …', en: 'I am …' },
   'auth.role.entrepreneur': { de: 'Entrepreneur:in', en: 'Entrepreneur' },
   'auth.role.mentor': { de: 'Expert:in / Mentor:in', en: 'Expert / Mentor' },
+  'auth.role.team': { de: 'Projektteam (stars, BCP-Studierende)', en: 'Project team (stars, BCP students)' },
   'auth.country': { de: 'Land', en: 'Country' },
   'auth.headline': { de: 'Kurzbeschreibung', en: 'Headline' },
   'auth.noAccount': { de: 'Noch kein Konto?', en: 'No account yet?' },
@@ -196,6 +197,7 @@ const dict: Record<string, { de: string; en: string }> = {
   'role.entrepreneur': { de: 'Entrepreneur:in', en: 'Entrepreneur' },
   'role.mentor': { de: 'Expert:in', en: 'Expert' },
   'role.admin': { de: 'Administration', en: 'Administration' },
+  'role.team': { de: 'Projektteam', en: 'Project team' },
 };
 
 

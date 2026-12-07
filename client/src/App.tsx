@@ -5,6 +5,7 @@ import { useI18n, trx } from './i18n';
 import { api } from './api';
 import { Avatar, Spinner, timeAgo, LanguageToggle } from './components';
 import type { Notification } from './types';
+import { STARS_LOGO, PLATFORM_NAME } from './brand';
 
 import AuthScreen from './pages/AuthScreen';
 import Dashboard from './pages/Dashboard';
@@ -117,10 +118,10 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   ];
   return (
     <aside className={`sidebar ${open ? 'open' : ''}`}>
-      <div className="brand">
-        <span className="star">★</span>
-        <b>stars</b>
-      </div>
+      <NavLink to="/dashboard" className="brand" onClick={onClose} title="stars – for Leaders of the Next Generation">
+        <img src={STARS_LOGO} alt="stars – for Leaders of the Next Generation" width={132} height={59} />
+        <span>{PLATFORM_NAME}</span>
+      </NavLink>
       <nav>
         {links.map((l) => (
           <NavLink key={l.to} to={l.to} onClick={onClose} className={({ isActive }) => (isActive ? 'active' : '')}>
@@ -132,8 +133,8 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
       <div className="side-foot flex items-center gap-sm">
         <Avatar name={user!.name} seed={user!.avatar_seed} size="sm" />
         <div style={{ minWidth: 0 }}>
-          <div className="clamp" style={{ color: '#fff', fontSize: '.85rem', fontWeight: 600 }}>{user!.name}</div>
-          <small style={{ color: '#8fa6bd' }}>{t('role.' + user!.role)}</small>
+          <div className="clamp name">{user!.name}</div>
+          <small>{t('role.' + user!.role)}</small>
         </div>
       </div>
     </aside>

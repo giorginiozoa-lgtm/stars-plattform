@@ -35,6 +35,67 @@ export const STEP_OUTPUT: Record<Step, L> = {
   closed: { de: 'Abschlussdokumentation', en: 'Closing documentation' },
 };
 
+// Leitfaden (Iteration 5): Was geschieht in jedem Schritt und wer ist beteiligt?
+// Macht den Aufbau der acht Schritte fuer alle Rollen nachvollziehbar.
+export const STEP_GUIDE: Record<string, { what: L; who: L }> = {
+  intake: {
+    what: {
+      de: 'Die Entrepreneur:in beschreibt ihr Anliegen – oder die Koordination eröffnet den Fall für sie. stars entscheidet über die Aufnahme und klärt Umfang, Dauer und gegenseitige Erwartungen.',
+      en: 'The entrepreneur describes their concern – or the coordination team opens the case for them. stars decides on the intake and clarifies scope, duration and mutual expectations.',
+    },
+    who: { de: 'Entrepreneur:in und Koordination', en: 'Entrepreneur and coordination team' },
+  },
+  assessment: {
+    what: {
+      de: 'Die Entrepreneur:in füllt vier kurze Fragebögen aus (Context, Ecosystem, Venture, Entrepreneur). Die Koordination bespricht das Profil im Vertiefungsgespräch und validiert es.',
+      en: 'The entrepreneur completes four short questionnaires (context, ecosystem, venture, entrepreneur). The coordination team discusses the profile in an in-depth conversation and validates it.',
+    },
+    who: { de: 'Entrepreneur:in (Profil), Koordination (Validierung)', en: 'Entrepreneur (profile), coordination team (validation)' },
+  },
+  prioritization: {
+    what: {
+      de: 'Bedarfe werden in einer festen Formel erfasst (Ziel, Engpass, benötigte Unterstützung, Erfolgskriterium) und nach fünf Kriterien bewertet. Gemeinsam werden ein bis drei Bedarfe priorisiert.',
+      en: 'Needs are recorded in a fixed formula (goal, bottleneck, support needed, success criterion) and rated on five criteria. Together, one to three needs are prioritised.',
+    },
+    who: { de: 'Entrepreneur:in und Koordination gemeinsam', en: 'Entrepreneur and coordination team together' },
+  },
+  support_plan: {
+    what: {
+      de: 'Die Koordination wählt je Bedarf die Unterstützungsformate (z. B. Mentoring, Introductions, Knowledge Sharing) und beschreibt im Matching Brief, wer gesucht wird. Die Entrepreneur:in stimmt dem Plan zu.',
+      en: 'For each need, the coordination team chooses the support formats (e.g. mentoring, introductions, knowledge sharing) and describes in the matching brief who is needed. The entrepreneur agrees to the plan.',
+    },
+    who: { de: 'Koordination (Plan), Entrepreneur:in (Zustimmung)', en: 'Coordination team (plan), entrepreneur (consent)' },
+  },
+  matching: {
+    what: {
+      de: 'Die Plattform schlägt passende Personen aus dem Netzwerk vor. Die Koordination prüft die Vorschläge und lädt ein. Der Match gilt erst, wenn Unterstützer:in und Entrepreneur:in zugesagt haben.',
+      en: 'The platform suggests suitable people from the network. The coordination team reviews the suggestions and sends invitations. The match only counts once supporter and entrepreneur have both accepted.',
+    },
+    who: { de: 'Koordination, Unterstützer:in, Entrepreneur:in', en: 'Coordination team, supporter, entrepreneur' },
+  },
+  agreement: {
+    what: {
+      de: 'Die Beteiligten halten je Bedarf fest, woran sie arbeiten: Ziel, Rollen, nächste Schritte und einen Termin für das Review.',
+      en: 'For each need, those involved record what they will work on: goal, roles, next steps and a date for the review.',
+    },
+    who: { de: 'Entrepreneur:in und Unterstützer:in, begleitet von der Koordination', en: 'Entrepreneur and supporter, accompanied by the coordination team' },
+  },
+  implementation: {
+    what: {
+      de: 'Die Begleitung läuft. Fortschritte und offene Punkte werden im Verlauf des Falls dokumentiert, damit alle denselben Stand haben.',
+      en: 'The support is under way. Progress and open issues are documented in the case history so that everyone has the same picture.',
+    },
+    who: { de: 'Entrepreneur:in und Unterstützer:in', en: 'Entrepreneur and supporter' },
+  },
+  reassessment: {
+    what: {
+      de: 'Zum Review-Termin wird je Bedarf festgehalten, was erreicht wurde und wie es weitergeht. Danach folgt ein neuer Zyklus mit neuen Bedarfen oder der Abschluss.',
+      en: 'At the review date, the outcome and the way forward are recorded for each need. This is followed by a new cycle with new needs or by the closure.',
+    },
+    who: { de: 'Alle Beteiligten; Entscheid durch die Koordination', en: 'Everyone involved; decision by the coordination team' },
+  },
+};
+
 export const FORMATS: { key: Format; label: L; mechanism: 'guidance' | 'skills' | 'access'; hint: L; needsPerson: boolean }[] = [
   { key: 'mentoring', mechanism: 'guidance', needsPerson: true, label: { de: 'Mentoring & Coaching', en: 'Mentoring & Coaching' }, hint: { de: 'Kontinuierliche Begleitung, Reflexion', en: 'Continuous guidance, reflection' } },
   { key: 'skills', mechanism: 'skills', needsPerson: true, label: { de: 'Skills Development', en: 'Skills Development' }, hint: { de: 'Konkrete Kompetenzlücke schliessen', en: 'Close a specific skills gap' } },

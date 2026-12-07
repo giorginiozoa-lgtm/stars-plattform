@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 
-import { db, initSchema, DB_PATH } from './db.js';
+import { db, initSchema, DB_PATH, getMeta } from './db.js';
 import { ensureEemCases2026 } from './eemCases.js';
 import { startBackups } from './backup.js';
 import authRoutes from './routes/auth.js';
@@ -31,7 +31,8 @@ import { startMailer } from './mailer.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 initSchema();
-ensureEemCases2026();
+// Nach der Bereinigung fuer die Validierung (reset.js) keine Beispielfaelle mehr anlegen.
+if (!getMeta('validation_reset_2026_12')) ensureEemCases2026();
 startMailer();
 
 const app = express();

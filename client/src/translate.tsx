@@ -1,10 +1,14 @@
 // Uebersetzung von Inhalten der Nutzer:innen in die eingestellte Sprache.
+// Die Ausgangssprache wird automatisch erkannt (beliebige Sprache). Ziel ist
+// die Sprache der Oberflaeche; diese ist standardmaessig Englisch, die
+// Hauptsprache des EEM-Projekts (siehe i18n.tsx). Der Knopf nennt die
+// Zielsprache, damit klar ist, wohin uebersetzt wird.
 // Reihenfolge: 1) Uebersetzungsdienst des Servers (DeepL/Google, falls
 // eingerichtet), 2) Uebersetzung direkt im Browser (Chrome Translator API,
 // ohne Datenuebertragung), 3) Google Translate in neuem Tab.
 import { useState } from 'react';
 import { api } from './api';
-import { useI18n, trx } from './i18n';
+import { useI18n, trx, LANGUAGES } from './i18n';
 
 type Result = { text: string; source: string | null };
 const cache = new Map<string, Result>();
@@ -73,6 +77,7 @@ export function TranslateButton({ texts, onChange, translated, small }: {
   const [busy, setBusy] = useState(false);
   const [source, setSource] = useState<string | null>(null);
   const cls = small ? 'btn-ghost btn-sm translate-btn' : 'btn-outline btn-sm translate-btn';
+  const targetName = LANGUAGES.find((l) => l.code === locale)?.name ?? locale.toUpperCase();
 
   if (translated) {
     return (
@@ -94,8 +99,8 @@ export function TranslateButton({ texts, onChange, translated, small }: {
   }
   return (
     <button type="button" className={cls} onClick={run} disabled={busy}
-      title={trx('In meine Sprache übersetzen', 'Translate into my language')}>
-      🌐 {busy ? '…' : trx('Übersetzen', 'Translate')}
+      title={trx('Aus jeder Sprache in die Sprache der Oberfläche übersetzen (Standard: Englisch)', 'Translate from any language into the interface language (default: English)')}>
+      🌐 {busy ? '…' : `${trx('Übersetzen', 'Translate')} → ${targetName}`}
     </button>
   );
 }

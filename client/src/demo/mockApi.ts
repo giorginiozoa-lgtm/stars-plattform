@@ -22,6 +22,11 @@
 // Communities, Peer-Expert:innen (offers_peer_support) sowie die
 // Netzwerk-Kennzahlen im Admin-Dashboard.
 //
+// Stand Iteration 5: Rolle «Projektteam», Koordinationsrecht, Fall eroeffnen
+// durch die Koordination (auch rueckblickend), ausgelassene und individuelle
+// Schritte je Fall, Verwaltung der Communities (Mitglieder, Moderation,
+// geschlossene Communities), Loeschen von Konten.
+//
 // Bewusste Vereinfachungen der Demo (nur hier, nicht im Prototyp):
 //   – Passwoerter im Klartext statt scrypt-Hash (kein node:crypto im Browser)
 //   – Token als Base64-Payload statt signiertem JWT
@@ -103,6 +108,7 @@ interface Store {
   agreements: Row[];
   reviews: Row[];
   case_events: Row[];
+  case_custom_steps: Row[];   // Iteration 5
   communities: Row[];
   community_members: Row[];
   community_posts: Row[];
@@ -152,7 +158,7 @@ function seed() {
     questions: [], question_tags: [], matches: [], conversations: [], messages: [],
     learning_modules: [], module_tags: [], learning_progress: [], notifications: [],
     eem_profiles: [], cases: [], needs: [], need_tags: [], plan_items: [], matching_briefs: [],
-    case_matches: [], agreements: [], reviews: [], case_events: [],
+    case_matches: [], agreements: [], reviews: [], case_events: [], case_custom_steps: [],
     communities: [], community_members: [], community_posts: [], community_sessions: [],
     session_attendees: [],
     intro_requests: [], intro_request_tags: [], session_requests: [], events: [],
@@ -1063,6 +1069,7 @@ function publicUser(u: Row | undefined | null) {
     onboarded: u.onboarded_at !== null || u.role === 'admin',
     status: u.status || 'active',
     can_view_analytics: !!u.can_view_analytics,
+    can_coordinate: u.role === 'admin' || !!u.can_coordinate,
     online: u.show_online === 0 ? null : isOnline(u),
     last_seen_at: u.show_online === 0 ? null : u.last_seen_at ?? null,
   };
@@ -1326,6 +1333,22 @@ const FORMATS = [
 const SELF_SERVE_FORMATS = new Set(['education', 'knowledge_sharing']);
 const ROLES = ['lead_mentor', 'expert', 'connector'];
 
+// Iteration 5 – Individualisierung (wie server/src/journey.js)
+const skippedOf = (c: Row): string[] => String(c.skipped_steps || '').split(',').filter((s) => STEPS.includes(s));
+function nextStep(c: Row, from: string = c.step): string | null {
+  const skipped = skippedOf(c);
+  const idx = STEPS.indexOf(from);
+  if (idx < 0) return null;
+  for (let i = idx + 1; i < STEPS.length; i++) if (!skipped.includes(STEPS[i])) return STEPS[i];
+  return null;
+}
+function customSteps(caseId: number): Row[] {
+  return S.case_custom_steps
+    .filter((s) => s.case_id === caseId)
+    .sort((a, b) => a.id - b.id)
+    .map((s): Row => ({ ...s, created_by_name: s.created_by != null ? findUser(s.created_by)?.name ?? null : null }));
+}
+
 function parseJson(s: any): Row {
   try {
     const v = JSON.parse(s || '{}');
@@ -1364,8 +1387,7 @@ const formatsOf = (needId: number) => S.plan_items.filter((p) => p.need_id === n
 /** Prueft, ob der Output des aktuellen Schritts vorliegt (verbindliche Uebergabe). */
 function handoverCheck(c: Row) {
   const missing: { code: string; de: string; en: string }[] = [];
-  const idx = STEPS.indexOf(c.step);
-  const next = idx >= 0 && idx < STEPS.length - 1 ? STEPS[idx + 1] : null;
+  const next = nextStep(c);
   const needs = prioritizedNeeds(c.id, c.cycle);
 
   switch (c.step) {
@@ -1437,6 +1459,10 @@ function handoverCheck(c: Row) {
       break;
     default:
       break;
+  }
+  for (const s of customSteps(c.id)) {
+    if (s.after_step === c.step && !s.done_at)
+      missing.push(msg(`custom_${s.id}`, `Individueller Schritt «${s.title}» erledigt`, `Individual step “${s.title}” completed`));
   }
   return { next, missing, canAdvance: !!next && missing.length === 0 };
 }
@@ -1518,7 +1544,7 @@ on('POST', '/auth/register', false, ({ body }) => {
   const { email, password, name, role, country, region, headline, bio, languages, signup_note } = body || {};
   if (!email || !password || !name || !role) throw new HttpError(400, 'email, password, name und role sind erforderlich');
   // Admin-Konten entstehen nur ueber den Seed, nie per Selbstregistrierung.
-  if (!['entrepreneur', 'mentor'].includes(role)) throw new HttpError(400, 'Ungültige Rolle');
+  if (!['entrepreneur', 'mentor', 'team'].includes(role)) throw new HttpError(400, 'Ungültige Rolle');
   if (S.users.some((u) => u.email === email)) throw new HttpError(409, 'E-Mail bereits registriert');
 
   const user = {
@@ -1532,7 +1558,7 @@ on('POST', '/auth/register', false, ({ body }) => {
   S.users.push(user);
   // Neue Registrierungen muessen von stars freigegeben werden.
   for (const a of S.users.filter((x) => x.role === 'admin')) {
-    notify(a.id, { type: 'system', title: 'Neue Registrierung zur Freigabe', body: `${name} (${role === 'mentor' ? 'Expert:in' : 'Entrepreneur:in'})`, link: `/registrations?focus=${user.id}` });
+    notify(a.id, { type: 'system', title: 'Neue Registrierung zur Freigabe', body: `${name} (${role === 'mentor' ? 'Expert:in' : role === 'team' ? 'Projektteam' : 'Entrepreneur:in'})`, link: `/registrations?focus=${user.id}` });
   }
   return { status: 202, data: { pending: true, message: statusMessage('pending') } };
 });
@@ -2167,6 +2193,23 @@ on('POST', '/notifications/:id/read', true, ({ params, user }) => {
 type User = NonNullable<Ctx['user']>;
 
 const isAdmin = (u: User) => u.role === 'admin';
+// Programmkoordination: Administration oder Konto mit Koordinationsrecht.
+const isCoord = (u: User) => {
+  const acc = findUser(u.id);
+  return !!acc && (acc.role === 'admin' || !!acc.can_coordinate);
+};
+function requireCoord(u: User) {
+  if (!isCoord(u)) throw new HttpError(403, 'Keine Berechtigung');
+}
+const isRetro = (c: Row) => c.mode === 'retrospective';
+// Rueckblickende Faelle erzeugen keine Benachrichtigungen.
+function notifyCase(c: Row, userId: number, n: { type: string; title: string; body?: string | null; link?: string | null }) {
+  if (isRetro(c)) return;
+  notify(userId, n);
+}
+function coordinators() {
+  return S.users.filter((u) => (u.role === 'admin' || u.can_coordinate) && (u.status || 'active') === 'active').map((u) => u.id);
+}
 
 function requireRole(u: User, ...roles: string[]) {
   if (!roles.includes(u.role)) throw new HttpError(403, 'Keine Berechtigung');
@@ -2179,7 +2222,7 @@ function loadCase(id: any) {
 // Zugriffsrolle der anfragenden Person auf einen Fall.
 function accessOf(u: User, c: Row | undefined): string | null {
   if (!c) return null;
-  if (isAdmin(u)) return 'admin';
+  if (isCoord(u)) return 'admin';
   if (c.eem_id === u.id) return 'eem';
   const needIds = new Set(S.needs.filter((n) => n.case_id === c.id).map((n) => n.id));
   const m = S.case_matches.filter((cm) => needIds.has(cm.need_id) && cm.supporter_id === u.id && cm.status !== 'declined');
@@ -2282,6 +2325,8 @@ function caseDetail(c: Row, access: string, viewerId: number) {
     events,
     handover: handoverCheck(c),
     steps: STEPS,
+    skipped: skippedOf(c),
+    custom_steps: access === 'invited' ? [] : customSteps(c.id),
   };
 }
 
@@ -2289,13 +2334,13 @@ function caseDetail(c: Row, access: string, viewerId: number) {
 // Express-Route '/profile/:userId?' -> hier zwei Routen (mit und ohne userId).
 function getProfile({ params, user }: Ctx) {
   const uid = params.userId ? Number(params.userId) : user!.id;
-  if (uid !== user!.id && !isAdmin(user!)) throw new HttpError(403, 'Keine Berechtigung');
+  if (uid !== user!.id && !isCoord(user!)) throw new HttpError(403, 'Keine Berechtigung');
   return { profile: profileOf(uid) };
 }
 
 function putProfile({ params, user, body }: Ctx) {
   const uid = params.userId ? Number(params.userId) : user!.id;
-  if (uid !== user!.id && !isAdmin(user!)) throw new HttpError(403, 'Keine Berechtigung');
+  if (uid !== user!.id && !isCoord(user!)) throw new HttpError(403, 'Keine Berechtigung');
   const { case_type, context, ecosystem, venture, entrepreneur, validated } = body || {};
   const obj = (v: any) => JSON.stringify(v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   const current = profileOf(uid);
@@ -2316,7 +2361,7 @@ function putProfile({ params, user, body }: Ctx) {
     S.eem_profiles.push(p);
   }
   // Validierung im Vertiefungsinterview ist Aufgabe der Programmkoordination.
-  if (isAdmin(user!) && validated !== undefined) p.validated_at = validated ? now() : null;
+  if (isCoord(user!) && validated !== undefined) p.validated_at = validated ? now() : null;
   return { profile: profileOf(uid) };
 }
 
@@ -2329,7 +2374,7 @@ on('PUT', '/journey/profile/:userId', true, putProfile);
 on('GET', '/journey/cases', true, ({ user }) => {
   const u = user!;
   let rows: Row[];
-  if (isAdmin(u)) {
+  if (isCoord(u)) {
     rows = [...S.cases].sort((a, b) => cmp(b.updated_at, a.updated_at));
   } else if (u.role === 'mentor') {
     rows = S.cases
@@ -2355,6 +2400,8 @@ on('GET', '/journey/cases', true, ({ user }) => {
       prioritized: needs.map((n) => ({ id: n.id, goal: n.goal, status: n.status })),
       next_review: reviewDates.length ? reviewDates[0] : null,
       handover: handoverCheck(c),
+      skipped: skippedOf(c),
+      custom_count: S.case_custom_steps.filter((s) => s.case_id === c.id).length,
       my_invitations: u.role === 'mentor'
         ? S.case_matches
             .filter((cm) => cm.supporter_id === u.id && S.needs.some((n) => n.id === cm.need_id && n.case_id === c.id))
@@ -2368,22 +2415,58 @@ on('GET', '/journey/cases', true, ({ user }) => {
   return { cases };
 });
 
-// Aufnahme beantragen (EEM). Ein offener Fall je EEM.
+// Entrepreneurs, fuer die die Koordination einen Fall eroeffnen kann.
+on('GET', '/journey/eems', true, ({ user }) => {
+  requireCoord(user!);
+  const eems = S.users
+    .filter((u) => u.role === 'entrepreneur' && (u.status || 'active') !== 'pending')
+    .map((u) => ({
+      id: u.id, name: u.name, country: u.country ?? null, headline: u.headline ?? null, avatar_seed: u.avatar_seed,
+      status: u.status || 'active',
+      open_case_id: S.cases.find((c) => c.eem_id === u.id && c.step !== 'closed')?.id ?? null,
+    }))
+    .sort((a, b) => cmp(a.name, b.name));
+  return { eems };
+});
+
+// Aufnahme beantragen (EEM) oder Fall fuer einen EEM eroeffnen (Koordination,
+// auch rueckblickend). Ein offener Fall je EEM.
 on('POST', '/journey/cases', true, ({ user, body }) => {
+  const { motivation, eem_id, mode } = body || {};
+  if (eem_id !== undefined && eem_id !== null && eem_id !== '') {
+    requireCoord(user!);
+    const eem = S.users.find((u) => u.id === Number(eem_id) && u.role === 'entrepreneur');
+    if (!eem) throw new HttpError(404, 'Entrepreneur:in nicht gefunden');
+    const openFor = S.cases.find((c) => c.eem_id === eem.id && c.step !== 'closed');
+    if (openFor) throw new HttpError(409, 'Es existiert bereits ein offener Fall', { caseId: openFor.id });
+    if (!motivation) throw new HttpError(400, 'motivation erforderlich');
+    const cid = nextId('cases');
+    const t0 = now();
+    const created: Row = {
+      id: cid, eem_id: eem.id, coordinator_id: user!.id, step: 'intake', intake_decision: 'pending',
+      motivation, expectations: null, plan_consent_at: null, cycle: 1, closed_reason: null, closing_note: null,
+      mode: mode === 'retrospective' ? 'retrospective' : 'live', skipped_steps: null,
+      created_at: t0, updated_at: t0,
+    };
+    S.cases.push(created);
+    logEvent(cid, user!.id, 'step', 'intake', motivation);
+    notifyCase(created, eem.id, { type: 'system', title: 'stars hat eine Support Journey für dich eröffnet', body: motivation, link: `/journey/${cid}` });
+    return { status: 201, data: { case: { ...created } } };
+  }
   requireRole(user!, 'entrepreneur');
   const open = S.cases.find((c) => c.eem_id === user!.id && c.step !== 'closed');
   if (open) throw new HttpError(409, 'Es existiert bereits ein offener Fall', { caseId: open.id });
-  const { motivation } = body || {};
   if (!motivation) throw new HttpError(400, 'motivation erforderlich');
   const id = nextId('cases');
   const ts = now();
   S.cases.push({
     id, eem_id: user!.id, coordinator_id: null, step: 'intake', intake_decision: 'pending',
     motivation, expectations: null, plan_consent_at: null, cycle: 1, closed_reason: null, closing_note: null,
+    mode: 'live', skipped_steps: null,
     created_at: ts, updated_at: ts,
   });
   logEvent(id, user!.id, 'step', 'intake', motivation);
-  for (const a of admins()) {
+  for (const a of coordinators()) {
     notify(a, {
       type: 'system',
       title: 'Neuer Aufnahmeantrag',
@@ -2401,7 +2484,7 @@ on('GET', '/journey/cases/:id', true, ({ params, user }) => {
 
 // Aufnahmeentscheid (stars). Verbindlicher Output: Entscheid + geklaerte Erwartungen.
 on('POST', '/journey/cases/:id/intake', true, ({ params, user, body }) => {
-  requireRole(user!, 'admin');
+  requireCoord(user!);
   const r = caseFor(params.id, user!, ['admin']);
   const { decision, expectations } = body || {};
   if (!['accepted', 'declined'].includes(decision)) throw new HttpError(400, 'decision ungültig');
@@ -2411,13 +2494,13 @@ on('POST', '/journey/cases/:id/intake', true, ({ params, user, body }) => {
   r.c.expectations = expectations || null;
   r.c.coordinator_id = user!.id;
   if (decision === 'accepted') {
-    setStep(r.c.id, 'assessment', user!.id, expectations);
+    setStep(r.c.id, nextStep(r.c, 'intake') || 'assessment', user!.id, expectations);
   } else {
     r.c.closed_reason = 'declined';
     r.c.closing_note = expectations || null;
     setStep(r.c.id, 'closed', user!.id, 'Aufnahme abgelehnt');
   }
-  notify(r.c.eem_id, {
+  notifyCase(r.c, r.c.eem_id, {
     type: 'system',
     title: decision === 'accepted' ? 'Du wurdest in die Support Journey aufgenommen' : 'Aufnahmeentscheid',
     body: decision === 'accepted' ? 'Nächster Schritt: Profil in vier kurzen Fragebögen ausfüllen.' : 'Dein Antrag wurde aktuell nicht angenommen.',
@@ -2428,12 +2511,12 @@ on('POST', '/journey/cases/:id/intake', true, ({ params, user, body }) => {
 
 // Naechster Schritt – nur wenn die verbindliche Uebergabe vollstaendig ist.
 on('POST', '/journey/cases/:id/advance', true, ({ params, user, body }) => {
-  requireRole(user!, 'admin');
+  requireCoord(user!);
   const r = caseFor(params.id, user!, ['admin']);
   const check = handoverCheck(r.c);
   if (!check.canAdvance) throw new HttpError(409, 'Übergabe unvollständig', { missing: check.missing });
   setStep(r.c.id, check.next!, user!.id, body?.note || null);
-  notify(r.c.eem_id, {
+  notifyCase(r.c, r.c.eem_id, {
     type: 'system',
     title: 'Deine Support Journey geht weiter',
     body: `Neuer Schritt: ${check.next}`,
@@ -2444,7 +2527,7 @@ on('POST', '/journey/cases/:id/advance', true, ({ params, user, body }) => {
 
 // Nach dem Re-Assessment: neuer Zyklus (zurueck zur Priorisierung) ...
 on('POST', '/journey/cases/:id/new-cycle', true, ({ params, user, body }) => {
-  requireRole(user!, 'admin');
+  requireCoord(user!);
   const r = caseFor(params.id, user!, ['admin']);
   if (r.c.step !== 'reassessment') throw new HttpError(409, 'Nur nach dem Re-Assessment möglich');
   const check = handoverCheck(r.c);
@@ -2460,13 +2543,15 @@ on('POST', '/journey/cases/:id/new-cycle', true, ({ params, user, body }) => {
       n.priority_rank = null;
     }
   }
-  setStep(r.c.id, 'prioritization', user!.id, body?.note || 'Neuer Unterstützungszyklus');
+  const skippedNow = skippedOf(r.c);
+  const restart = STEPS.slice(STEPS.indexOf('prioritization')).find((x) => !skippedNow.includes(x)) || 'prioritization';
+  setStep(r.c.id, restart, user!.id, body?.note || 'Neuer Unterstützungszyklus');
   return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
 });
 
 // ... oder Abschluss (Ziel erreicht, Wunsch des EEM, kein weiterer Bedarf).
 on('POST', '/journey/cases/:id/close', true, ({ params, user, body }) => {
-  requireRole(user!, 'admin');
+  requireCoord(user!);
   const r = caseFor(params.id, user!, ['admin']);
   const { reason, note } = body || {};
   if (!['goal_achieved', 'eem_request', 'no_further_need'].includes(reason))
@@ -2475,17 +2560,20 @@ on('POST', '/journey/cases/:id/close', true, ({ params, user, body }) => {
   r.c.closed_reason = reason;
   r.c.closing_note = note;
   setStep(r.c.id, 'closed', user!.id, note);
-  notify(r.c.eem_id, { type: 'system', title: 'Deine Support Journey wurde abgeschlossen', body: note, link: `/journey/${r.c.id}` });
+  notifyCase(r.c, r.c.eem_id, { type: 'system', title: 'Deine Support Journey wurde abgeschlossen', body: note, link: `/journey/${r.c.id}` });
   return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
 });
 
 // Zustimmung des EEM zum Supportplan.
 on('POST', '/journey/cases/:id/plan-consent', true, ({ params, user }) => {
-  const r = caseFor(params.id, user!, ['eem']);
+  const r = caseFor(params.id, user!, ['eem', 'admin']);
+  // Im rueckblickenden Fall haelt die Koordination die Zustimmung stellvertretend fest.
+  if (r.access === 'admin' && !isRetro(r.c)) throw new HttpError(403, 'Die Zustimmung gibt die Entrepreneur:in selbst');
   if (r.c.step !== 'support_plan') throw new HttpError(409, 'Supportplan ist noch nicht zur Zustimmung bereit');
   r.c.plan_consent_at = now();
-  logEvent(r.c.id, user!.id, 'note', r.c.step, 'Supportplan durch EEM bestätigt');
-  if (r.c.coordinator_id) notify(r.c.coordinator_id, { type: 'system', title: 'Supportplan bestätigt', body: user!.name, link: `/journey/${r.c.id}` });
+  logEvent(r.c.id, user!.id, 'note', r.c.step,
+    r.access === 'admin' ? 'Zustimmung zum Supportplan rückblickend erfasst' : 'Supportplan durch EEM bestätigt');
+  if (r.c.coordinator_id) notifyCase(r.c, r.c.coordinator_id, { type: 'system', title: 'Supportplan bestätigt', body: user!.name, link: `/journey/${r.c.id}` });
   return caseDetail(loadCase(r.c.id)!, r.access, user!.id);
 });
 
@@ -2496,6 +2584,81 @@ on('POST', '/journey/cases/:id/events', true, ({ params, user, body }) => {
   if (!text) throw new HttpError(400, 'body erforderlich');
   logEvent(r.c.id, user!.id, type === 'progress' ? 'progress' : 'note', r.c.step, text);
   return { status: 201, data: caseDetail(loadCase(r.c.id)!, r.access, user!.id) };
+});
+
+// --- Iteration 5: Individualisierung des Ablaufs je Fall (FA-35)
+on('POST', '/journey/cases/:id/skip-step', true, ({ params, user, body }) => {
+  requireCoord(user!);
+  const r = caseFor(params.id, user!, ['admin']);
+  const { step, skip, reason } = body || {};
+  if (r.c.step === 'closed') throw new HttpError(409, 'Fall ist abgeschlossen');
+  if (!STEPS.includes(step) || step === 'intake') throw new HttpError(400, 'Dieser Schritt kann nicht ausgelassen werden');
+  if (STEPS.indexOf(step) < STEPS.indexOf(r.c.step)) throw new HttpError(409, 'Schritt ist bereits durchlaufen');
+  const set = new Set(skippedOf(r.c));
+  if (skip === false) {
+    if (!set.has(step)) throw new HttpError(409, 'Schritt ist nicht ausgelassen');
+    set.delete(step);
+    r.c.skipped_steps = [...set].join(',') || null;
+    r.c.updated_at = now();
+    logEvent(r.c.id, user!.id, 'unskip', step, null);
+    return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
+  }
+  if (!reason || !String(reason).trim()) throw new HttpError(400, 'Begründung erforderlich');
+  if (step === r.c.step && r.c.intake_decision !== 'accepted') throw new HttpError(409, 'Zuerst über die Aufnahme entscheiden');
+  set.add(step);
+  const skippedSteps = [...set].join(',');
+  const target = step === r.c.step ? nextStep({ ...r.c, skipped_steps: skippedSteps }) : null;
+  if (step === r.c.step && !target) throw new HttpError(409, 'Kein weiterer Schritt vorhanden – bitte den Fall abschliessen');
+  r.c.skipped_steps = skippedSteps;
+  r.c.updated_at = now();
+  logEvent(r.c.id, user!.id, 'skip', step, String(reason).trim());
+  if (target) setStep(r.c.id, target, user!.id, null);
+  return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
+});
+
+on('POST', '/journey/cases/:id/custom-steps', true, ({ params, user, body }) => {
+  requireCoord(user!);
+  const r = caseFor(params.id, user!, ['admin']);
+  const { title, description, after_step } = body || {};
+  if (r.c.step === 'closed') throw new HttpError(409, 'Fall ist abgeschlossen');
+  if (!title || !String(title).trim()) throw new HttpError(400, 'title erforderlich');
+  const after = STEPS.includes(after_step) ? after_step : r.c.step;
+  if (STEPS.indexOf(after) < STEPS.indexOf(r.c.step)) throw new HttpError(409, 'Schritt ist bereits durchlaufen');
+  const t = String(title).trim().slice(0, 200);
+  S.case_custom_steps.push({
+    id: nextId('case_custom_steps'), case_id: r.c.id, after_step: after, title: t,
+    description: description ? String(description).slice(0, 2000) : null, done_at: null, done_note: null,
+    created_by: user!.id, created_at: now(),
+  });
+  logEvent(r.c.id, user!.id, 'custom', after, t);
+  return { status: 201, data: caseDetail(loadCase(r.c.id)!, 'admin', user!.id) };
+});
+
+function customFor(stepId: any, u: User, roles: string[]) {
+  const s = S.case_custom_steps.find((x) => x.id === Number(stepId));
+  if (!s) throw new HttpError(404, 'Schritt nicht gefunden');
+  const c = loadCase(s.case_id)!;
+  const access = accessOf(u, c);
+  if (!access || !roles.includes(access)) throw new HttpError(403, 'Keine Berechtigung');
+  return { s, c, access };
+}
+
+on('POST', '/journey/custom-steps/:stepId/done', true, ({ params, user, body }) => {
+  const r = customFor(params.stepId, user!, ['admin', 'eem', 'supporter']);
+  if (r.c.step === 'closed') throw new HttpError(409, 'Fall ist abgeschlossen');
+  const done = (body || {}).done !== false;
+  const note = (body || {}).note ? String(body.note).slice(0, 1000) : null;
+  r.s.done_at = done ? now() : null;
+  r.s.done_note = done ? note : null;
+  if (done) logEvent(r.c.id, user!.id, 'custom_done', r.s.after_step, note ? `${r.s.title}: ${note}` : r.s.title);
+  return caseDetail(loadCase(r.c.id)!, r.access, user!.id);
+});
+
+on('DELETE', '/journey/custom-steps/:stepId', true, ({ params, user }) => {
+  requireCoord(user!);
+  const r = customFor(params.stepId, user!, ['admin']);
+  S.case_custom_steps = S.case_custom_steps.filter((x) => x.id !== r.s.id);
+  return caseDetail(loadCase(r.c.id)!, 'admin', user!.id);
 });
 
 // --- Bedarfe (FA-15): Bedarfsformel und gemeinsame Priorisierung
@@ -2544,7 +2707,7 @@ on('PATCH', '/journey/needs/:needId', true, ({ params, user, body }) => {
 
 // --- Supportplan (FA-18) und Matching Brief (FA-16) – Aufgabe von stars
 on('PUT', '/journey/needs/:needId/plan', true, ({ params, user, body }) => {
-  requireRole(user!, 'admin');
+  requireCoord(user!);
   const r = needFor(params.needId, user!, ['admin']);
   const items = Array.isArray(body?.items) ? body.items : null;
   if (!items) throw new HttpError(400, 'items-Array erwartet');
@@ -2559,7 +2722,7 @@ on('PUT', '/journey/needs/:needId/plan', true, ({ params, user, body }) => {
 });
 
 on('PUT', '/journey/needs/:needId/brief', true, ({ params, user, body }) => {
-  requireRole(user!, 'admin');
+  requireCoord(user!);
   const r = needFor(params.needId, user!, ['admin']);
   const b = body || {};
   if (!ROLES.includes(b.main_role)) throw new HttpError(400, 'main_role ungültig');
@@ -2577,7 +2740,7 @@ on('PUT', '/journey/needs/:needId/brief', true, ({ params, user, body }) => {
 
 // --- Moderiertes Matching (FA-17, FA-22)
 on('GET', '/journey/needs/:needId/candidates', true, ({ params, user }) => {
-  requireRole(user!, 'admin');
+  requireCoord(user!);
   const r = needFor(params.needId, user!, ['admin']);
   const existing = new Map(S.case_matches.filter((m) => m.need_id === r.n.id).map((m) => [m.supporter_id, m.status]));
   const candidates = rankSupporters(r.n.id, 6).map((c) => ({ ...c, status: existing.get(c.supporter.id) || null }));
@@ -2586,7 +2749,7 @@ on('GET', '/journey/needs/:needId/candidates', true, ({ params, user }) => {
 
 // stars laedt eine vorgeschlagene Person ein (Freigabe durch die Programmkoordination).
 on('POST', '/journey/needs/:needId/invite', true, ({ params, user, body }) => {
-  requireRole(user!, 'admin');
+  requireCoord(user!);
   const r = needFor(params.needId, user!, ['admin']);
   const supporterId = Number(body?.supporterId);
   const role = body?.role;
@@ -2606,7 +2769,7 @@ on('POST', '/journey/needs/:needId/invite', true, ({ params, user, body }) => {
     });
   }
   logEvent(r.c.id, user!.id, 'match', r.c.step, `Einladung an Unterstützer:in #${supporterId} (${role})`);
-  notify(supporterId, {
+  notifyCase(r.c, supporterId, {
     type: 'match',
     title: 'Anfrage von stars: Unterstützung gesucht',
     body: `Bedarf: «${r.n.goal}». Bitte Matching Brief prüfen und zu- oder absagen.`,
@@ -2622,18 +2785,29 @@ on('POST', '/journey/matches/:matchId/respond', true, ({ params, user, body }) =
   const n = S.needs.find((x) => x.id === m.need_id)!;
   const c = loadCase(n.case_id)!;
   const accept = !!body?.accept;
-  let side: 'supporter' | 'eem';
+  let side: 'supporter' | 'eem' | 'coordinator';
   if (m.supporter_id === user!.id) side = 'supporter';
   else if (c.eem_id === user!.id) side = 'eem';
+  else if (isCoord(user!) && isRetro(c)) side = 'coordinator'; // Rueckblick: stellvertretend fuer beide Seiten
   else throw new HttpError(403, 'Keine Berechtigung');
   if (m.status !== 'invited') throw new HttpError(409, 'Match ist nicht mehr offen');
+  if (side === 'coordinator') {
+    if (!accept) {
+      m.status = 'declined';
+      logEvent(c.id, user!.id, 'match', c.step, 'Match rückblickend als nicht zustande gekommen erfasst');
+      return { status: 'declined' };
+    }
+    Object.assign(m, { supporter_ok: 1, eem_ok: 1, status: 'confirmed', confirmed_at: now() });
+    logEvent(c.id, user!.id, 'match', c.step, `Match rückblickend erfasst: Unterstützer:in #${m.supporter_id} für «${n.goal}»`);
+    return { status: 'confirmed', conversationId: null };
+  }
   if (side === 'eem' && !m.supporter_ok) throw new HttpError(409, 'Zuerst muss die Unterstützer:in zusagen');
 
   if (!accept) {
     m.status = 'declined';
     logEvent(c.id, user!.id, 'match', c.step, `Match abgelehnt (${side}): ${body?.note || ''}`.trim());
-    for (const a of c.coordinator_id ? [c.coordinator_id] : admins()) {
-      notify(a, { type: 'match', title: 'Match abgelehnt – alternative Lösung suchen', body: n.goal, link: `/journey/${c.id}` });
+    for (const a of c.coordinator_id ? [c.coordinator_id] : coordinators()) {
+      notifyCase(c, a, { type: 'match', title: 'Match abgelehnt – alternative Lösung suchen', body: n.goal, link: `/journey/${c.id}` });
     }
     return { status: 'declined' };
   }
@@ -2653,10 +2827,10 @@ on('POST', '/journey/matches/:matchId/respond', true, ({ params, user, body }) =
     conversationId = conv.id;
     logEvent(c.id, user!.id, 'match', c.step, `Match bestätigt: Unterstützer:in #${m.supporter_id} für «${n.goal}»`);
     for (const uid of [m.supporter_id, c.eem_id, ...(c.coordinator_id ? [c.coordinator_id] : [])]) {
-      notify(uid, { type: 'match', title: 'Match bestätigt', body: `«${n.goal}» – nächster Schritt: Vereinbarung`, link: `/journey/${c.id}` });
+      notifyCase(c, uid, { type: 'match', title: 'Match bestätigt', body: `«${n.goal}» – nächster Schritt: Vereinbarung`, link: `/journey/${c.id}` });
     }
   } else if (side === 'supporter') {
-    notify(c.eem_id, {
+    notifyCase(c, c.eem_id, {
       type: 'match',
       title: 'Eine Unterstützer:in hat zugesagt',
       body: `Bitte bestätige den Match für «${n.goal}».`,
@@ -2704,7 +2878,7 @@ function membership(communityId: number, userId: number) {
 }
 
 function canModerate(u: User, communityId: number) {
-  return u.role === 'admin' || membership(communityId, u.id)?.role === 'moderator';
+  return isCoord(u) || membership(communityId, u.id)?.role === 'moderator';
 }
 
 // Entspricht listSql (Community-Zeile mit Tag, Zaehlern, naechster Session und eigener Rolle).
@@ -2751,14 +2925,21 @@ on('GET', '/communities/suggest', true, ({ query, user }) => {
 });
 
 on('POST', '/communities', true, ({ user, body }) => {
-  if (user!.role !== 'admin') throw new HttpError(403, 'Keine Berechtigung');
-  const { name_de, name_en, description_de, description_en, tag_id } = body || {};
-  if (!name_de) throw new HttpError(400, 'name_de erforderlich');
+  if (!isCoord(user!)) throw new HttpError(403, 'Keine Berechtigung');
+  const b = body || {};
+  // Hauptsprache ist Englisch: ein Name genuegt, die andere Sprachfassung wird uebernommen.
+  const name_de = b.name_de || b.name_en;
+  const name_en = b.name_en || b.name_de;
+  const description_de = b.description_de || b.description_en;
+  const description_en = b.description_en || b.description_de;
+  const { tag_id } = b;
+  if (!name_de) throw new HttpError(400, 'Name erforderlich');
   const slug = String(name_de).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Date.now().toString(36);
   const id = nextId('communities');
   S.communities.push({
     id, slug, name_de, name_en: name_en || name_de, description_de: description_de || null,
-    description_en: description_en || description_de || null, tag_id: tag_id ? Number(tag_id) : null, created_at: now(),
+    description_en: description_en || description_de || null, tag_id: tag_id ? Number(tag_id) : null,
+    invite_only: b.invite_only ? 1 : 0, created_at: now(),
   });
   S.community_members.push({ community_id: id, user_id: user!.id, role: 'moderator', joined_at: now() });
   return { status: 201, data: { id } };
@@ -2771,6 +2952,9 @@ on('POST', '/communities/sessions/:sessionId/attend', true, ({ params, user }) =
   if (exists) {
     S.session_attendees = S.session_attendees.filter((a) => !(a.session_id === s.id && a.user_id === user!.id));
   } else {
+    const closedCommunity = S.communities.find((x) => x.id === s.community_id)?.invite_only;
+    if (closedCommunity && !membership(s.community_id, user!.id) && !isCoord(user!))
+      throw new HttpError(403, 'Geschlossene Community: Aufnahme durch die Moderation');
     if (!membership(s.community_id, user!.id)) {
       S.community_members.push({ community_id: s.community_id, user_id: user!.id, role: 'member', joined_at: now() });
     }
@@ -2813,6 +2997,10 @@ on('GET', '/communities/:id', true, ({ params, user }) => {
     });
   // Iteration 3: Slot-Antraege (Moderation sieht alle, Mitglieder ihre eigenen).
   const mod = canModerate(user!, id);
+  // Geschlossene Community: Inhalte nur fuer Mitglieder und Moderation.
+  if (community.invite_only && !mod && !community.my_role) {
+    return { community, members, sessions: [], posts: [], sessionRequests: [], canModerate: false, canManage: false, restricted: true };
+  }
   const sessionRequests = S.session_requests
     .filter((r) => r.community_id === id && (mod || r.requester_id === user!.id))
     .sort((a, b) => (b.status === 'pending' ? 1 : 0) - (a.status === 'pending' ? 1 : 0) || cmp(b.created_at, a.created_at))
@@ -2820,12 +3008,90 @@ on('GET', '/communities/:id', true, ({ params, user }) => {
       const u = findUser(r.requester_id)!;
       return { ...r, requester_name: u.name, requester_avatar: u.avatar_seed };
     });
-  return { community, members, sessions, posts, sessionRequests, canModerate: mod };
+  return { community, members, sessions, posts, sessionRequests, canModerate: mod, canManage: isCoord(user!), restricted: false };
+});
+
+// Iteration 5 (FA-37): Community bearbeiten, loeschen, Mitglieder verwalten.
+on('PATCH', '/communities/:id', true, ({ params, user, body }) => {
+  const id = Number(params.id);
+  const c = S.communities.find((x) => x.id === id);
+  if (!c) throw new HttpError(404, 'Community nicht gefunden');
+  if (!canModerate(user!, id)) throw new HttpError(403, 'Keine Berechtigung');
+  const b = body || {};
+  const val = (k: string) => (b[k] === undefined ? c[k] : b[k] || null);
+  c.name_de = val('name_de') || c.name_de;
+  c.name_en = val('name_en') || c.name_de;
+  c.description_de = val('description_de');
+  c.description_en = val('description_en');
+  if (b.tag_id !== undefined) c.tag_id = b.tag_id ? Number(b.tag_id) : null;
+  if (b.invite_only !== undefined) c.invite_only = b.invite_only ? 1 : 0;
+  return { ok: true };
+});
+
+function deleteCommunity(id: number) {
+  const sessionIds = new Set(S.community_sessions.filter((s) => s.community_id === id).map((s) => s.id));
+  S.session_attendees = S.session_attendees.filter((a) => !sessionIds.has(a.session_id));
+  S.session_requests = S.session_requests.filter((r) => r.community_id !== id);
+  S.community_sessions = S.community_sessions.filter((s) => s.community_id !== id);
+  S.community_posts = S.community_posts.filter((p) => p.community_id !== id);
+  S.community_members = S.community_members.filter((m) => m.community_id !== id);
+  S.communities = S.communities.filter((c) => c.id !== id);
+}
+
+on('DELETE', '/communities/:id', true, ({ params, user }) => {
+  if (!isCoord(user!)) throw new HttpError(403, 'Keine Berechtigung');
+  const id = Number(params.id);
+  if (!S.communities.some((x) => x.id === id)) throw new HttpError(404, 'Community nicht gefunden');
+  deleteCommunity(id);
+  return { ok: true };
+});
+
+on('GET', '/communities/:id/candidates', true, ({ params, user }) => {
+  const id = Number(params.id);
+  if (!canModerate(user!, id)) throw new HttpError(403, 'Keine Berechtigung');
+  const users = S.users
+    .filter((u) => (u.status || 'active') === 'active' && !membership(id, u.id))
+    .map((u) => ({ id: u.id, name: u.name, role: u.role, country: u.country ?? null, headline: u.headline ?? null, avatar_seed: u.avatar_seed }))
+    .sort((a, b) => cmp(a.name, b.name));
+  return { users };
+});
+
+on('POST', '/communities/:id/members', true, ({ params, user, body }) => {
+  const id = Number(params.id);
+  const c = S.communities.find((x) => x.id === id);
+  if (!c) throw new HttpError(404, 'Community nicht gefunden');
+  if (!canModerate(user!, id)) throw new HttpError(403, 'Keine Berechtigung');
+  const userId = Number((body || {}).user_id);
+  const role = (body || {}).role === 'moderator' ? 'moderator' : 'member';
+  const u = S.users.find((x) => x.id === userId && (x.status || 'active') === 'active');
+  if (!u) throw new HttpError(404, 'Konto nicht gefunden');
+  const before = membership(id, userId);
+  const beforeRole = before?.role;
+  if (before) before.role = role;
+  else S.community_members.push({ community_id: id, user_id: userId, role, joined_at: now() });
+  if (userId !== user!.id && beforeRole !== role) {
+    notify(userId, {
+      type: 'system',
+      title: !before ? `Du wurdest in die Community «${c.name_en || c.name_de}» aufgenommen` : `Deine Rolle in «${c.name_en || c.name_de}» wurde angepasst`,
+      body: role === 'moderator' ? 'Rolle: Moderation' : null,
+      link: `/communities/${id}`,
+    });
+  }
+  return { ok: true };
+});
+
+on('DELETE', '/communities/:id/members/:userId', true, ({ params, user }) => {
+  const id = Number(params.id);
+  if (!canModerate(user!, id)) throw new HttpError(403, 'Keine Berechtigung');
+  S.community_members = S.community_members.filter((m) => !(m.community_id === id && m.user_id === Number(params.userId)));
+  return { ok: true };
 });
 
 on('POST', '/communities/:id/join', true, ({ params, user }) => {
   const id = Number(params.id);
-  if (!S.communities.some((x) => x.id === id)) throw new HttpError(404, 'Community nicht gefunden');
+  const target = S.communities.find((x) => x.id === id);
+  if (!target) throw new HttpError(404, 'Community nicht gefunden');
+  if (target.invite_only && !canModerate(user!, id)) throw new HttpError(403, 'Geschlossene Community: Aufnahme durch die Moderation');
   if (!membership(id, user!.id)) S.community_members.push({ community_id: id, user_id: user!.id, role: 'member', joined_at: now() });
   return { ok: true };
 });
@@ -2838,7 +3104,7 @@ on('POST', '/communities/:id/leave', true, ({ params, user }) => {
 
 on('POST', '/communities/:id/posts', true, ({ params, user, body }) => {
   const id = Number(params.id);
-  if (!membership(id, user!.id) && user!.role !== 'admin') throw new HttpError(403, 'Nur Mitglieder können posten');
+  if (!membership(id, user!.id) && !isCoord(user!)) throw new HttpError(403, 'Nur Mitglieder können posten');
   const { body: text } = body || {};
   if (!text) throw new HttpError(400, 'body erforderlich');
   if (!S.communities.some((x) => x.id === id)) throw new Error('FOREIGN KEY constraint failed');
@@ -2872,7 +3138,7 @@ on('POST', '/communities/:id/sessions', true, ({ params, user, body }) => {
 // '/communities/:id/...' (3 Segmente), da die Muster vollstaendig verankert sind.
 on('POST', '/communities/:id/session-requests', true, ({ params, user, body }) => {
   const id = Number(params.id);
-  if (!membership(id, user!.id) && user!.role !== 'admin')
+  if (!membership(id, user!.id) && !isCoord(user!))
     throw new HttpError(403, 'Nur Mitglieder können einen Slot beantragen');
   const { title, description, audience, preferred_date } = body || {};
   if (!title) throw new HttpError(400, 'title erforderlich');
@@ -3283,7 +3549,7 @@ on('GET', '/users', true, ({ user }) => {
   const users = S.users
     .map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, country: u.country ?? null, headline: u.headline ?? null,
       signup_note: u.signup_note ?? null, status: u.status || 'active', created_at: u.created_at, reviewed_at: u.reviewed_at ?? null,
-      can_view_analytics: u.can_view_analytics ? 1 : 0 }))
+      can_view_analytics: u.can_view_analytics ? 1 : 0, can_coordinate: u.can_coordinate ? 1 : 0 }))
     .sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || cmp(b.created_at, a.created_at));
   return { users };
 });
@@ -3297,7 +3563,7 @@ on('POST', '/users/:id/status', true, ({ params, body, user }) => {
   if (u.role === 'admin') throw new HttpError(400, 'Admin-Konten können hier nicht geändert werden');
   const before = u.status || 'active';
   u.status = status;
-  if (['entrepreneur', 'mentor'].includes(role)) u.role = role;
+  if (['entrepreneur', 'mentor', 'team'].includes(role)) u.role = role;
   u.reviewed_at = now();
   if (status === 'active' && before !== 'active') {
     notify(u.id, { type: 'system', title: 'Willkommen bei stars!', body: 'Dein Konto wurde freigegeben. Tritt einer Community bei, um loszulegen.', link: '/communities' });
@@ -3316,6 +3582,74 @@ on('POST', '/users/:id/analytics', true, ({ params, body, user }) => {
   if (enabled && !before) {
     notify(u.id, { type: 'system', title: 'Zugriff auf das KPI-Dashboard', body: 'stars hat dir Lesezugriff auf das KPI-Dashboard gegeben.', link: '/analytics' });
   }
+  return { ok: true };
+});
+
+on('POST', '/users/:id/coordinate', true, ({ params, body, user }) => {
+  if (user!.role !== 'admin') throw new HttpError(403, 'Keine Berechtigung');
+  const u = findUser(Number(params.id));
+  if (!u) throw new HttpError(404, 'Konto nicht gefunden');
+  if (u.role === 'admin') throw new HttpError(400, 'Admin-Konten haben bereits Zugriff');
+  const enabled = !!(body || {}).enabled;
+  const before = !!u.can_coordinate;
+  u.can_coordinate = enabled ? 1 : 0;
+  if (enabled && !before) {
+    notify(u.id, { type: 'system', title: 'Koordinationsrecht erhalten', body: 'Du kannst jetzt Support Journeys führen und Communities verwalten.', link: '/journey' });
+  }
+  return { ok: true };
+});
+
+// Konto endgueltig loeschen – bildet ON DELETE CASCADE / SET NULL des Schemas nach.
+function deleteUserCascade(uid: number) {
+  const threadIds = new Set(S.threads.filter((t) => t.author_id === uid).map((t) => t.id));
+  S.comments = S.comments.filter((c) => c.author_id !== uid && !threadIds.has(c.thread_id));
+  S.threads = S.threads.filter((t) => !threadIds.has(t.id));
+  const questionIds = new Set(S.questions.filter((q) => q.asker_id === uid).map((q) => q.id));
+  S.question_tags = S.question_tags.filter((qt) => !questionIds.has(qt.question_id));
+  S.matches = S.matches.filter((m) => m.mentor_id !== uid && !questionIds.has(m.question_id));
+  S.questions = S.questions.filter((q) => !questionIds.has(q.id));
+  const convIds = new Set(S.conversations.filter((c) => c.user_low === uid || c.user_high === uid).map((c) => c.id));
+  S.messages = S.messages.filter((m) => m.sender_id !== uid && !convIds.has(m.conversation_id));
+  for (const i of S.intro_requests) if (convIds.has(i.conversation_id)) i.conversation_id = null;
+  S.conversations = S.conversations.filter((c) => !convIds.has(c.id));
+  const caseIds = new Set(S.cases.filter((c) => c.eem_id === uid).map((c) => c.id));
+  const needIds = new Set(S.needs.filter((n) => caseIds.has(n.case_id)).map((n) => n.id));
+  S.need_tags = S.need_tags.filter((x) => !needIds.has(x.need_id));
+  S.plan_items = S.plan_items.filter((x) => !needIds.has(x.need_id));
+  S.matching_briefs = S.matching_briefs.filter((x) => !needIds.has(x.need_id));
+  S.case_matches = S.case_matches.filter((x) => !needIds.has(x.need_id) && x.supporter_id !== uid);
+  S.agreements = S.agreements.filter((x) => !needIds.has(x.need_id));
+  S.reviews = S.reviews.filter((x) => !needIds.has(x.need_id));
+  S.needs = S.needs.filter((n) => !needIds.has(n.id));
+  S.case_events = S.case_events.filter((x) => !caseIds.has(x.case_id));
+  S.case_custom_steps = S.case_custom_steps.filter((x) => !caseIds.has(x.case_id));
+  S.cases = S.cases.filter((c) => !caseIds.has(c.id));
+  for (const c of S.cases) if (c.coordinator_id === uid) c.coordinator_id = null;
+  for (const x of S.case_events) if (x.user_id === uid) x.user_id = null;
+  S.eem_profiles = S.eem_profiles.filter((p) => p.user_id !== uid);
+  S.community_members = S.community_members.filter((m) => m.user_id !== uid);
+  S.community_posts = S.community_posts.filter((p) => p.author_id !== uid);
+  S.session_attendees = S.session_attendees.filter((a) => a.user_id !== uid);
+  S.session_requests = S.session_requests.filter((r) => r.requester_id !== uid);
+  for (const s of S.community_sessions) if (s.host_id === uid) s.host_id = null;
+  const introIds = new Set(S.intro_requests.filter((i) => i.requester_id === uid).map((i) => i.id));
+  S.intro_request_tags = S.intro_request_tags.filter((t) => !introIds.has(t.intro_id));
+  S.intro_requests = S.intro_requests.filter((i) => !introIds.has(i.id));
+  for (const i of S.intro_requests) if (i.supporter_id === uid) i.supporter_id = null;
+  S.event_registrations = S.event_registrations.filter((r) => r.user_id !== uid);
+  S.learning_progress = S.learning_progress.filter((p) => p.user_id !== uid);
+  S.notifications = S.notifications.filter((n) => n.user_id !== uid);
+  S.user_tags = S.user_tags.filter((t) => t.user_id !== uid);
+  for (const f of S.feedback) if (f.user_id === uid) f.user_id = null;
+  S.users = S.users.filter((u) => u.id !== uid);
+}
+
+on('DELETE', '/users/:id', true, ({ params, user }) => {
+  if (user!.role !== 'admin') throw new HttpError(403, 'Keine Berechtigung');
+  const u = findUser(Number(params.id));
+  if (!u) throw new HttpError(404, 'Konto nicht gefunden');
+  if (u.role === 'admin') throw new HttpError(400, 'Admin-Konten können hier nicht gelöscht werden');
+  deleteUserCascade(u.id);
   return { ok: true };
 });
 
@@ -3398,6 +3732,7 @@ async function handle(method: string, rawPath: string, init: RequestInit | undef
       if (!acc) return jsonResponse({ error: 'Konto nicht gefunden' }, 401);
       const st = acc.status || 'active';
       if (st !== 'active') return jsonResponse({ error: statusMessage(st), code: st }, 403);
+      user.role = acc.role; // wie im Server: Rolle bei jeder Anfrage aus den Daten
       touchPresence(acc.id);
     }
 
@@ -3449,6 +3784,23 @@ function ensureExchangePilot() {
   });
 }
 
+// Iteration 5: neue Tabelle und ein Demo-Konto «Projektteam» mit
+// Koordinationsrecht (auch in bereits gespeicherten Demo-Daten ergaenzt).
+function ensureIteration5() {
+  if (!Array.isArray(S.case_custom_steps)) S.case_custom_steps = [];
+  if (!S.users.some((u) => u.email === 'bcp.team@example.com')) {
+    S.users.push({
+      id: nextId('users'), email: 'bcp.team@example.com', password_hash: PW, name: 'BCP Team (Demo)', role: 'team',
+      country: 'Schweiz', region: 'Europe', headline: 'Projektteam: Validierung der Plattform',
+      bio: 'Demo-Konto mit Koordinationsrecht: führt Support Journeys und verwaltet Communities.', languages: 'de,en',
+      avatar_seed: 'BCP-Team', support_roles: null, capacity_hours: null, available: 1, offers_peer_support: 0,
+      status: 'active', signup_note: 'BCP-Team EEM 2026', reviewed_at: null, onboarded_at: now(), can_coordinate: 1,
+      created_at: now(),
+    });
+  }
+  save();
+}
+
 export function installMockApi() {
   // Store laden oder frisch aufsetzen.
   let stored: string | null = null;
@@ -3463,6 +3815,7 @@ export function installMockApi() {
   if (!ok) seed();
   else ensureExchangePilot();
   ensureIteration4();
+  ensureIteration5();
 
   const originalFetch = window.fetch.bind(window);
   window.fetch = ((input: any, init?: RequestInit) => {

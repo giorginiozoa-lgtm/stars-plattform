@@ -1,12 +1,12 @@
 {
-  "name": "stars Community-Plattform",
+  "name": "stars EEM Leadership & Growth Platform",
   "short_name": "stars",
   "description": "Community, Mentoring und Microlearning fuer Entrepreneurs in Emerging Markets.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0e2a47",
-  "theme_color": "#0e2a47",
-  "lang": "de",
+  "background_color": "#ffffff",
+  "theme_color": "#d81e05",
+  "lang": "en",
   "icons": [
     {
       "src": "/icon-192.png",

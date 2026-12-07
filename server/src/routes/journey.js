@@ -1,21 +1,38 @@
 // Iteration 2 – Support Journey (FA-14 bis FA-19, FA-21, FA-22).
 // Bildet die Programmlogik des BCP 2026 ab: Aufnahme -> Assessment ->
 // Priorisierung -> Supportplan -> Matching -> Vereinbarung -> Umsetzung ->
-// Re-Assessment -> neuer Zyklus oder Abschluss. stars (Rolle admin) fuehrt den
-// Prozess; der EEM entscheidet ueber Ziele, Supportplan und Match mit.
+// Re-Assessment -> neuer Zyklus oder Abschluss. Die Programmkoordination
+// (Administration oder Konto mit Koordinationsrecht) fuehrt den Prozess; der
+// EEM entscheidet ueber Ziele, Supportplan und Match mit.
+//
+// Iteration 5 (FA-35, FA-36): Die Koordination kann einen Fall fuer einen EEM
+// eroeffnen, auch rueckblickend (mode 'retrospective': bisherige Begleitung
+// nachvollziehen, ohne Benachrichtigungen; Zustimmungen werden stellvertretend
+// erfasst). Je Fall lassen sich Schritte auslassen und individuelle Schritte
+// ergaenzen.
 import { Router } from 'express';
 import { db, orderPair, withTx } from '../db.js';
-import { authRequired, requireRole } from '../auth.js';
-import { notify, publicUser } from '../helpers.js';
+import { authRequired, isCoordinator, requireCoordinator } from '../auth.js';
+import { notify as notifyUser, publicUser } from '../helpers.js';
 import { rankSupporters } from '../matching.js';
 import {
   STEPS, FORMATS, ROLES, profileOf, prioritizedNeeds, handoverCheck, logEvent, setStep,
+  skippedOf, nextStep, customSteps,
 } from '../journey.js';
 
 const router = Router();
 router.use(authRequired);
 
-const isAdmin = (req) => req.user.role === 'admin';
+// 'admin' bezeichnet in diesem Modul die Programmkoordination.
+const isAdmin = isCoordinator;
+const isRetro = (c) => c.mode === 'retrospective';
+
+// Rueckblickende Faelle sind eine Rekonstruktion durch das Projektteam: Die
+// beteiligten Personen erhalten dazu keine Benachrichtigungen.
+function notify(userId, n, c = null) {
+  if (c && isRetro(c)) return;
+  notifyUser(userId, n);
+}
 
 function loadCase(id) {
   return db.prepare('SELECT * FROM cases WHERE id = ?').get(id);
@@ -84,7 +101,10 @@ function setNeedTags(needId, tagIds) {
 }
 
 function admins() {
-  return db.prepare(`SELECT id FROM users WHERE role = 'admin'`).all().map((a) => a.id);
+  return db
+    .prepare(`SELECT id FROM users WHERE (role = 'admin' OR can_coordinate = 1) AND status = 'active'`)
+    .all()
+    .map((a) => a.id);
 }
 
 // Vollstaendige Fallansicht. Eingeladene Unterstuetzer:innen sehen nur den
@@ -134,6 +154,8 @@ function caseDetail(c, access, viewerId) {
     events,
     handover: handoverCheck(c),
     steps: STEPS,
+    skipped: skippedOf(c),
+    custom_steps: access === 'invited' ? [] : customSteps(c.id),
   };
 }
 
@@ -207,6 +229,8 @@ router.get('/cases', (req, res) => {
       prioritized: needs.map((n) => ({ id: n.id, goal: n.goal, status: n.status })),
       next_review: nextReview,
       handover: handoverCheck(c),
+      skipped: skippedOf(c),
+      custom_count: db.prepare('SELECT COUNT(*) n FROM case_custom_steps WHERE case_id = ?').get(c.id).n,
       my_invitations: req.user.role === 'mentor'
         ? db
             .prepare(
@@ -220,11 +244,45 @@ router.get('/cases', (req, res) => {
   res.json({ cases });
 });
 
-// Aufnahme beantragen (EEM). Ein offener Fall je EEM.
-router.post('/cases', requireRole('entrepreneur'), (req, res) => {
+// Entrepreneurs, fuer die die Koordination einen Fall eroeffnen kann.
+router.get('/eems', requireCoordinator, (_req, res) => {
+  const eems = db
+    .prepare(
+      `SELECT u.id, u.name, u.country, u.headline, u.avatar_seed, u.status,
+              (SELECT id FROM cases c WHERE c.eem_id = u.id AND c.step != 'closed' LIMIT 1) AS open_case_id
+       FROM users u WHERE u.role = 'entrepreneur' AND u.status != 'pending' ORDER BY u.name`
+    )
+    .all();
+  res.json({ eems });
+});
+
+// Aufnahme beantragen (EEM) oder Fall fuer einen EEM eroeffnen (Koordination,
+// auch rueckblickend). Ein offener Fall je EEM.
+router.post('/cases', (req, res) => {
+  const { motivation, eem_id, mode } = req.body || {};
+  if (eem_id !== undefined && eem_id !== null && eem_id !== '') {
+    if (!isAdmin(req)) return res.status(403).json({ error: 'Keine Berechtigung' });
+    const eem = db.prepare(`SELECT id, name FROM users WHERE id = ? AND role = 'entrepreneur'`).get(Number(eem_id));
+    if (!eem) return res.status(404).json({ error: 'Entrepreneur:in nicht gefunden' });
+    const openFor = db.prepare(`SELECT id FROM cases WHERE eem_id = ? AND step != 'closed'`).get(eem.id);
+    if (openFor) return res.status(409).json({ error: 'Es existiert bereits ein offener Fall', caseId: openFor.id });
+    if (!motivation) return res.status(400).json({ error: 'motivation erforderlich' });
+    const caseMode = mode === 'retrospective' ? 'retrospective' : 'live';
+    const cid = Number(
+      db.prepare('INSERT INTO cases (eem_id, motivation, mode, coordinator_id) VALUES (?, ?, ?, ?)')
+        .run(eem.id, motivation, caseMode, req.user.id).lastInsertRowid
+    );
+    logEvent(cid, req.user.id, 'step', 'intake', motivation);
+    const created = loadCase(cid);
+    notify(eem.id, {
+      type: 'system', title: 'stars hat eine Support Journey für dich eröffnet',
+      body: motivation, link: `/journey/${cid}`,
+    }, created);
+    return res.status(201).json({ case: created });
+  }
+  if (req.user.role !== 'entrepreneur') return res.status(403).json({ error: 'Keine Berechtigung' });
   const open = db.prepare(`SELECT id FROM cases WHERE eem_id = ? AND step != 'closed'`).get(req.user.id);
   if (open) return res.status(409).json({ error: 'Es existiert bereits ein offener Fall', caseId: open.id });
-  const { motivation } = req.body || {};
   if (!motivation) return res.status(400).json({ error: 'motivation erforderlich' });
   const info = db.prepare('INSERT INTO cases (eem_id, motivation) VALUES (?, ?)').run(req.user.id, motivation);
   const id = Number(info.lastInsertRowid);
@@ -247,7 +305,7 @@ router.get('/cases/:id', (req, res) => {
 });
 
 // Aufnahmeentscheid (stars). Verbindlicher Output: Entscheid + geklaerte Erwartungen.
-router.post('/cases/:id/intake', requireRole('admin'), (req, res) => {
+router.post('/cases/:id/intake', requireCoordinator, (req, res) => {
   const r = caseFor(req, res, { roles: ['admin'] });
   if (!r) return;
   const { decision, expectations } = req.body || {};
@@ -258,7 +316,7 @@ router.post('/cases/:id/intake', requireRole('admin'), (req, res) => {
     `UPDATE cases SET intake_decision = ?, expectations = ?, coordinator_id = ? WHERE id = ?`
   ).run(decision, expectations || null, req.user.id, r.c.id);
   if (decision === 'accepted') {
-    setStep(r.c.id, 'assessment', req.user.id, expectations);
+    setStep(r.c.id, nextStep(r.c, 'intake') || 'assessment', req.user.id, expectations);
   } else {
     db.prepare(`UPDATE cases SET closed_reason = 'declined', closing_note = ? WHERE id = ?`).run(expectations || null, r.c.id);
     setStep(r.c.id, 'closed', req.user.id, 'Aufnahme abgelehnt');
@@ -268,12 +326,12 @@ router.post('/cases/:id/intake', requireRole('admin'), (req, res) => {
     title: decision === 'accepted' ? 'Du wurdest in die Support Journey aufgenommen' : 'Aufnahmeentscheid',
     body: decision === 'accepted' ? 'Nächster Schritt: Profil in vier kurzen Fragebögen ausfüllen.' : 'Dein Antrag wurde aktuell nicht angenommen.',
     link: decision === 'accepted' ? '/journey/profile' : `/journey/${r.c.id}`,
-  });
+  }, r.c);
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
 });
 
 // Naechster Schritt – nur wenn die verbindliche Uebergabe vollstaendig ist.
-router.post('/cases/:id/advance', requireRole('admin'), (req, res) => {
+router.post('/cases/:id/advance', requireCoordinator, (req, res) => {
   const r = caseFor(req, res, { roles: ['admin'] });
   if (!r) return;
   const check = handoverCheck(r.c);
@@ -284,12 +342,12 @@ router.post('/cases/:id/advance', requireRole('admin'), (req, res) => {
     title: 'Deine Support Journey geht weiter',
     body: `Neuer Schritt: ${check.next}`,
     link: `/journey/${r.c.id}`,
-  });
+  }, r.c);
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
 });
 
 // Nach dem Re-Assessment: neuer Zyklus (zurueck zur Priorisierung) ...
-router.post('/cases/:id/new-cycle', requireRole('admin'), (req, res) => {
+router.post('/cases/:id/new-cycle', requireCoordinator, (req, res) => {
   const r = caseFor(req, res, { roles: ['admin'] });
   if (!r) return;
   if (r.c.step !== 'reassessment') return res.status(409).json({ error: 'Nur nach dem Re-Assessment möglich' });
@@ -301,12 +359,14 @@ router.post('/cases/:id/new-cycle', requireRole('admin'), (req, res) => {
   db.prepare(
     `UPDATE needs SET cycle = ?, priority_rank = NULL WHERE case_id = ? AND status = 'open' AND cycle = ?`
   ).run(r.c.cycle + 1, r.c.id, r.c.cycle);
-  setStep(r.c.id, 'prioritization', req.user.id, req.body?.note || 'Neuer Unterstützungszyklus');
+  const skipped = skippedOf(r.c);
+  const restart = STEPS.slice(STEPS.indexOf('prioritization')).find((x) => !skipped.includes(x)) || 'prioritization';
+  setStep(r.c.id, restart, req.user.id, req.body?.note || 'Neuer Unterstützungszyklus');
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
 });
 
 // ... oder Abschluss (Ziel erreicht, Wunsch des EEM, kein weiterer Bedarf).
-router.post('/cases/:id/close', requireRole('admin'), (req, res) => {
+router.post('/cases/:id/close', requireCoordinator, (req, res) => {
   const r = caseFor(req, res, { roles: ['admin'] });
   if (!r) return;
   const { reason, note } = req.body || {};
@@ -315,18 +375,22 @@ router.post('/cases/:id/close', requireRole('admin'), (req, res) => {
   if (!note) return res.status(400).json({ error: 'Abschlussdokumentation erforderlich' });
   db.prepare('UPDATE cases SET closed_reason = ?, closing_note = ? WHERE id = ?').run(reason, note, r.c.id);
   setStep(r.c.id, 'closed', req.user.id, note);
-  notify(r.c.eem_id, { type: 'system', title: 'Deine Support Journey wurde abgeschlossen', body: note, link: `/journey/${r.c.id}` });
+  notify(r.c.eem_id, { type: 'system', title: 'Deine Support Journey wurde abgeschlossen', body: note, link: `/journey/${r.c.id}` }, r.c);
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
 });
 
 // Zustimmung des EEM zum Supportplan.
+// Im rueckblickenden Fall haelt die Koordination die Zustimmung stellvertretend fest.
 router.post('/cases/:id/plan-consent', (req, res) => {
-  const r = caseFor(req, res, { roles: ['eem'] });
+  const r = caseFor(req, res, { roles: ['eem', 'admin'] });
   if (!r) return;
+  if (r.access === 'admin' && !isRetro(r.c))
+    return res.status(403).json({ error: 'Die Zustimmung gibt die Entrepreneur:in selbst' });
   if (r.c.step !== 'support_plan') return res.status(409).json({ error: 'Supportplan ist noch nicht zur Zustimmung bereit' });
   db.prepare(`UPDATE cases SET plan_consent_at = datetime('now') WHERE id = ?`).run(r.c.id);
-  logEvent(r.c.id, req.user.id, 'note', r.c.step, 'Supportplan durch EEM bestätigt');
-  if (r.c.coordinator_id) notify(r.c.coordinator_id, { type: 'system', title: 'Supportplan bestätigt', body: req.user.name, link: `/journey/${r.c.id}` });
+  logEvent(r.c.id, req.user.id, 'note', r.c.step,
+    r.access === 'admin' ? 'Zustimmung zum Supportplan rückblickend erfasst' : 'Supportplan durch EEM bestätigt');
+  if (r.c.coordinator_id) notify(r.c.coordinator_id, { type: 'system', title: 'Supportplan bestätigt', body: req.user.name, link: `/journey/${r.c.id}` }, r.c);
   res.json(caseDetail(loadCase(r.c.id), r.access, req.user.id));
 });
 
@@ -338,6 +402,90 @@ router.post('/cases/:id/events', (req, res) => {
   if (!body) return res.status(400).json({ error: 'body erforderlich' });
   logEvent(r.c.id, req.user.id, type === 'progress' ? 'progress' : 'note', r.c.step, body);
   res.status(201).json(caseDetail(loadCase(r.c.id), r.access, req.user.id));
+});
+
+// ---------------------------------------------------------------------------
+// Iteration 5 – Individualisierung des Ablaufs je Fall (FA-35)
+// ---------------------------------------------------------------------------
+// Schritt auslassen bzw. wieder aufnehmen. Nur fuer den aktuellen und fuer
+// kuenftige Schritte; das Auslassen braucht eine Begruendung (wird im Verlauf
+// dokumentiert). Wird der aktuelle Schritt ausgelassen, geht der Fall direkt
+// zum naechsten Schritt weiter.
+router.post('/cases/:id/skip-step', requireCoordinator, (req, res) => {
+  const r = caseFor(req, res, { roles: ['admin'] });
+  if (!r) return;
+  const { step, skip, reason } = req.body || {};
+  if (r.c.step === 'closed') return res.status(409).json({ error: 'Fall ist abgeschlossen' });
+  if (!STEPS.includes(step) || step === 'intake') return res.status(400).json({ error: 'Dieser Schritt kann nicht ausgelassen werden' });
+  if (STEPS.indexOf(step) < STEPS.indexOf(r.c.step)) return res.status(409).json({ error: 'Schritt ist bereits durchlaufen' });
+  const set = new Set(skippedOf(r.c));
+  if (skip === false) {
+    if (!set.has(step)) return res.status(409).json({ error: 'Schritt ist nicht ausgelassen' });
+    set.delete(step);
+    db.prepare(`UPDATE cases SET skipped_steps = ?, updated_at = datetime('now') WHERE id = ?`).run([...set].join(',') || null, r.c.id);
+    logEvent(r.c.id, req.user.id, 'unskip', step, null);
+    return res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
+  }
+  if (!reason || !String(reason).trim()) return res.status(400).json({ error: 'Begründung erforderlich' });
+  if (step === r.c.step && r.c.intake_decision !== 'accepted') return res.status(409).json({ error: 'Zuerst über die Aufnahme entscheiden' });
+  set.add(step);
+  const updated = { ...r.c, skipped_steps: [...set].join(',') };
+  const target = step === r.c.step ? nextStep(updated) : null;
+  if (step === r.c.step && !target)
+    return res.status(409).json({ error: 'Kein weiterer Schritt vorhanden – bitte den Fall abschliessen' });
+  db.prepare(`UPDATE cases SET skipped_steps = ?, updated_at = datetime('now') WHERE id = ?`).run(updated.skipped_steps, r.c.id);
+  logEvent(r.c.id, req.user.id, 'skip', step, String(reason).trim());
+  if (target) setStep(r.c.id, target, req.user.id, null);
+  res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
+});
+
+// Individuellen Schritt ergaenzen (nach einem Standardschritt eingeordnet).
+router.post('/cases/:id/custom-steps', requireCoordinator, (req, res) => {
+  const r = caseFor(req, res, { roles: ['admin'] });
+  if (!r) return;
+  const { title, description, after_step } = req.body || {};
+  if (r.c.step === 'closed') return res.status(409).json({ error: 'Fall ist abgeschlossen' });
+  if (!title || !String(title).trim()) return res.status(400).json({ error: 'title erforderlich' });
+  const after = STEPS.includes(after_step) ? after_step : r.c.step;
+  if (STEPS.indexOf(after) < STEPS.indexOf(r.c.step)) return res.status(409).json({ error: 'Schritt ist bereits durchlaufen' });
+  db.prepare('INSERT INTO case_custom_steps (case_id, after_step, title, description, created_by) VALUES (?, ?, ?, ?, ?)')
+    .run(r.c.id, after, String(title).trim().slice(0, 200), description ? String(description).slice(0, 2000) : null, req.user.id);
+  logEvent(r.c.id, req.user.id, 'custom', after, String(title).trim().slice(0, 200));
+  res.status(201).json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
+});
+
+function customFor(req, res, roles) {
+  const s = db.prepare('SELECT * FROM case_custom_steps WHERE id = ?').get(req.params.stepId);
+  if (!s) {
+    res.status(404).json({ error: 'Schritt nicht gefunden' });
+    return null;
+  }
+  const c = loadCase(s.case_id);
+  const access = accessOf(req, c);
+  if (!access || !roles.includes(access)) {
+    res.status(403).json({ error: 'Keine Berechtigung' });
+    return null;
+  }
+  return { s, c, access };
+}
+
+// Individuellen Schritt als erledigt markieren (alle Beteiligten) oder wieder oeffnen.
+router.post('/custom-steps/:stepId/done', (req, res) => {
+  const r = customFor(req, res, ['admin', 'eem', 'supporter']);
+  if (!r) return;
+  if (r.c.step === 'closed') return res.status(409).json({ error: 'Fall ist abgeschlossen' });
+  const done = (req.body || {}).done !== false;
+  const note = (req.body || {}).note ? String(req.body.note).slice(0, 1000) : null;
+  db.prepare(`UPDATE case_custom_steps SET done_at = ${done ? "datetime('now')" : 'NULL'}, done_note = ? WHERE id = ?`).run(done ? note : null, r.s.id);
+  if (done) logEvent(r.c.id, req.user.id, 'custom_done', r.s.after_step, note ? `${r.s.title}: ${note}` : r.s.title);
+  res.json(caseDetail(loadCase(r.c.id), r.access, req.user.id));
+});
+
+router.delete('/custom-steps/:stepId', requireCoordinator, (req, res) => {
+  const r = customFor(req, res, ['admin']);
+  if (!r) return;
+  db.prepare('DELETE FROM case_custom_steps WHERE id = ?').run(r.s.id);
+  res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
 });
 
 // ---------------------------------------------------------------------------
@@ -395,7 +543,7 @@ router.patch('/needs/:needId', (req, res) => {
 // ---------------------------------------------------------------------------
 // Supportplan (FA-18) und Matching Brief (FA-16) – Aufgabe von stars
 // ---------------------------------------------------------------------------
-router.put('/needs/:needId/plan', requireRole('admin'), (req, res) => {
+router.put('/needs/:needId/plan', requireCoordinator, (req, res) => {
   const r = needFor(req, res, ['admin']);
   if (!r) return;
   const items = Array.isArray(req.body?.items) ? req.body.items : null;
@@ -411,7 +559,7 @@ router.put('/needs/:needId/plan', requireRole('admin'), (req, res) => {
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
 });
 
-router.put('/needs/:needId/brief', requireRole('admin'), (req, res) => {
+router.put('/needs/:needId/brief', requireCoordinator, (req, res) => {
   const r = needFor(req, res, ['admin']);
   if (!r) return;
   const b = req.body || {};
@@ -433,7 +581,7 @@ router.put('/needs/:needId/brief', requireRole('admin'), (req, res) => {
 // ---------------------------------------------------------------------------
 // Moderiertes Matching (FA-17, FA-22)
 // ---------------------------------------------------------------------------
-router.get('/needs/:needId/candidates', requireRole('admin'), (req, res) => {
+router.get('/needs/:needId/candidates', requireCoordinator, (req, res) => {
   const r = needFor(req, res, ['admin']);
   if (!r) return;
   const existing = new Map(
@@ -444,7 +592,7 @@ router.get('/needs/:needId/candidates', requireRole('admin'), (req, res) => {
 });
 
 // stars laedt eine vorgeschlagene Person ein (Freigabe durch die Programmkoordination).
-router.post('/needs/:needId/invite', requireRole('admin'), (req, res) => {
+router.post('/needs/:needId/invite', requireCoordinator, (req, res) => {
   const r = needFor(req, res, ['admin']);
   if (!r) return;
   const supporterId = Number(req.body?.supporterId);
@@ -464,7 +612,7 @@ router.post('/needs/:needId/invite', requireRole('admin'), (req, res) => {
     title: 'Anfrage von stars: Unterstützung gesucht',
     body: `Bedarf: «${r.n.goal}». Bitte Matching Brief prüfen und zu- oder absagen.`,
     link: `/journey/${r.c.id}`,
-  });
+  }, r.c);
   res.json(caseDetail(loadCase(r.c.id), 'admin', req.user.id));
 });
 
@@ -478,8 +626,21 @@ router.post('/matches/:matchId/respond', (req, res) => {
   let side;
   if (m.supporter_id === req.user.id) side = 'supporter';
   else if (c.eem_id === req.user.id) side = 'eem';
+  else if (isAdmin(req) && isRetro(c)) side = 'coordinator'; // Rueckblick: stellvertretend fuer beide Seiten
   else return res.status(403).json({ error: 'Keine Berechtigung' });
   if (m.status !== 'invited') return res.status(409).json({ error: 'Match ist nicht mehr offen' });
+  if (side === 'coordinator') {
+    if (!accept) {
+      db.prepare(`UPDATE case_matches SET status = 'declined' WHERE id = ?`).run(m.id);
+      logEvent(c.id, req.user.id, 'match', c.step, 'Match rückblickend als nicht zustande gekommen erfasst');
+      return res.json({ status: 'declined' });
+    }
+    db.prepare(
+      `UPDATE case_matches SET supporter_ok = 1, eem_ok = 1, status = 'confirmed', confirmed_at = datetime('now') WHERE id = ?`
+    ).run(m.id);
+    logEvent(c.id, req.user.id, 'match', c.step, `Match rückblickend erfasst: Unterstützer:in #${m.supporter_id} für «${n.goal}»`);
+    return res.json({ status: 'confirmed', conversationId: null });
+  }
   if (side === 'eem' && !m.supporter_ok)
     return res.status(409).json({ error: 'Zuerst muss die Unterstützer:in zusagen' });
 
@@ -487,7 +648,7 @@ router.post('/matches/:matchId/respond', (req, res) => {
     db.prepare(`UPDATE case_matches SET status = 'declined' WHERE id = ?`).run(m.id);
     logEvent(c.id, req.user.id, 'match', c.step, `Match abgelehnt (${side}): ${req.body?.note || ''}`.trim());
     for (const a of c.coordinator_id ? [c.coordinator_id] : admins()) {
-      notify(a, { type: 'match', title: 'Match abgelehnt – alternative Lösung suchen', body: n.goal, link: `/journey/${c.id}` });
+      notify(a, { type: 'match', title: 'Match abgelehnt – alternative Lösung suchen', body: n.goal, link: `/journey/${c.id}` }, c);
     }
     return res.json({ status: 'declined' });
   }
@@ -502,7 +663,7 @@ router.post('/matches/:matchId/respond', (req, res) => {
     conversationId = db.prepare('SELECT id FROM conversations WHERE user_low = ? AND user_high = ?').get(low, high).id;
     logEvent(c.id, req.user.id, 'match', c.step, `Match bestätigt: Unterstützer:in #${m.supporter_id} für «${n.goal}»`);
     for (const uid of [m.supporter_id, c.eem_id, ...(c.coordinator_id ? [c.coordinator_id] : [])]) {
-      notify(uid, { type: 'match', title: 'Match bestätigt', body: `«${n.goal}» – nächster Schritt: Vereinbarung`, link: `/journey/${c.id}` });
+      notify(uid, { type: 'match', title: 'Match bestätigt', body: `«${n.goal}» – nächster Schritt: Vereinbarung`, link: `/journey/${c.id}` }, c);
     }
   } else if (side === 'supporter') {
     notify(c.eem_id, {
@@ -510,7 +671,7 @@ router.post('/matches/:matchId/respond', (req, res) => {
       title: 'Eine Unterstützer:in hat zugesagt',
       body: `Bitte bestätige den Match für «${n.goal}».`,
       link: `/journey/${c.id}`,
-    });
+    }, c);
   }
   res.json({ status: updated.supporter_ok && updated.eem_ok ? 'confirmed' : 'invited', conversationId });
 });

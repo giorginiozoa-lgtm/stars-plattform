@@ -2,9 +2,14 @@
 // gemeinsamer Domaene, Peer-Austausch und terminierten Knowledge-Sharing-
 // Sessions. Communities sind der Normalfall der Unterstuetzung; das 1:1-Matching
 // der Support Journey bleibt die gezielte Ergaenzung.
+//
+// Iteration 5 (FA-37): Fuer die Validierung werden ein bis zwei thematische
+// Communities gezielt aufgebaut. Die Programmkoordination legt sie an, nimmt
+// Personen auf, bestimmt die Moderation und kann eine Community schliessen
+// (invite_only: Beitritt nur ueber die Moderation, Inhalte nur fuer Mitglieder).
 import { Router } from 'express';
 import { db, withTx } from '../db.js';
-import { authRequired } from '../auth.js';
+import { authRequired, isCoordinator } from '../auth.js';
 import { notify } from '../helpers.js';
 
 const router = Router();
@@ -17,7 +22,7 @@ function membership(communityId, userId) {
 }
 
 function canModerate(req, communityId) {
-  return req.user.role === 'admin' || membership(communityId, req.user.id)?.role === 'moderator';
+  return isCoordinator(req) || membership(communityId, req.user.id)?.role === 'moderator';
 }
 
 const listSql = `
@@ -47,15 +52,22 @@ router.get('/suggest', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Keine Berechtigung' });
-  const { name_de, name_en, description_de, description_en, tag_id } = req.body || {};
-  if (!name_de) return res.status(400).json({ error: 'name_de erforderlich' });
+  if (!isCoordinator(req)) return res.status(403).json({ error: 'Keine Berechtigung' });
+  const b = req.body || {};
+  // Hauptsprache des Projekts ist Englisch: ein Name genuegt, die andere
+  // Sprachfassung wird daraus uebernommen.
+  const name_de = b.name_de || b.name_en;
+  const name_en = b.name_en || b.name_de;
+  const description_de = b.description_de || b.description_en;
+  const description_en = b.description_en || b.description_de;
+  const { tag_id } = b;
+  if (!name_de) return res.status(400).json({ error: 'Name erforderlich' });
   const slug = name_de.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Date.now().toString(36);
   const info = db
     .prepare(
-      `INSERT INTO communities (slug, name_de, name_en, description_de, description_en, tag_id) VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO communities (slug, name_de, name_en, description_de, description_en, tag_id, invite_only) VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(slug, name_de, name_en || name_de, description_de || null, description_en || description_de || null, tag_id || null);
+    .run(slug, name_de, name_en || name_de, description_de || null, description_en || description_de || null, tag_id || null, b.invite_only ? 1 : 0);
   db.prepare(`INSERT INTO community_members (community_id, user_id, role) VALUES (?, ?, 'moderator')`).run(
     info.lastInsertRowid, req.user.id
   );
@@ -91,6 +103,10 @@ router.get('/:id', (req, res) => {
     .all(req.params.id);
   // Iteration 3: Slot-Antraege (Moderation sieht alle, Mitglieder ihre eigenen).
   const mod = canModerate(req, Number(req.params.id));
+  // Geschlossene Community: Inhalte nur fuer Mitglieder und Moderation.
+  if (community.invite_only && !mod && !community.my_role) {
+    return res.json({ community, members, sessions: [], posts: [], sessionRequests: [], canModerate: false, canManage: false, restricted: true });
+  }
   const sessionRequests = db
     .prepare(
       `SELECT r.*, u.name AS requester_name, u.avatar_seed AS requester_avatar
@@ -99,12 +115,88 @@ router.get('/:id', (req, res) => {
        ORDER BY (r.status = 'pending') DESC, r.created_at DESC`
     )
     .all(...(mod ? [req.params.id] : [req.params.id, req.user.id]));
-  res.json({ community, members, sessions, posts, sessionRequests, canModerate: mod });
+  res.json({ community, members, sessions, posts, sessionRequests, canModerate: mod, canManage: isCoordinator(req), restricted: false });
+});
+
+// Community bearbeiten (Moderation) bzw. loeschen (Koordination).
+router.patch('/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const c = db.prepare('SELECT * FROM communities WHERE id = ?').get(id);
+  if (!c) return res.status(404).json({ error: 'Community nicht gefunden' });
+  if (!canModerate(req, id)) return res.status(403).json({ error: 'Keine Berechtigung' });
+  const b = req.body || {};
+  const val = (k) => (b[k] === undefined ? c[k] : b[k] || null);
+  const name_de = val('name_de') || c.name_de;
+  const name_en = val('name_en') || name_de;
+  db.prepare(
+    `UPDATE communities SET name_de = ?, name_en = ?, description_de = ?, description_en = ?, tag_id = ?, invite_only = ? WHERE id = ?`
+  ).run(
+    name_de, name_en, val('description_de'), val('description_en'),
+    b.tag_id === undefined ? c.tag_id : b.tag_id || null,
+    b.invite_only === undefined ? c.invite_only : b.invite_only ? 1 : 0, id
+  );
+  res.json({ ok: true });
+});
+
+router.delete('/:id', (req, res) => {
+  if (!isCoordinator(req)) return res.status(403).json({ error: 'Keine Berechtigung' });
+  const info = db.prepare('DELETE FROM communities WHERE id = ?').run(req.params.id);
+  if (!info.changes) return res.status(404).json({ error: 'Community nicht gefunden' });
+  res.json({ ok: true });
+});
+
+// Personen, die die Moderation aufnehmen kann (aktive Konten, noch nicht Mitglied).
+router.get('/:id/candidates', (req, res) => {
+  const id = Number(req.params.id);
+  if (!canModerate(req, id)) return res.status(403).json({ error: 'Keine Berechtigung' });
+  const users = db
+    .prepare(
+      `SELECT u.id, u.name, u.role, u.country, u.headline, u.avatar_seed FROM users u
+       WHERE u.status = 'active' AND u.id NOT IN (SELECT user_id FROM community_members WHERE community_id = ?)
+       ORDER BY u.name`
+    )
+    .all(id);
+  res.json({ users });
+});
+
+// Person aufnehmen bzw. Rolle (Mitglied/Moderation) setzen.
+router.post('/:id/members', (req, res) => {
+  const id = Number(req.params.id);
+  const c = db.prepare('SELECT * FROM communities WHERE id = ?').get(id);
+  if (!c) return res.status(404).json({ error: 'Community nicht gefunden' });
+  if (!canModerate(req, id)) return res.status(403).json({ error: 'Keine Berechtigung' });
+  const userId = Number((req.body || {}).user_id);
+  const role = (req.body || {}).role === 'moderator' ? 'moderator' : 'member';
+  const u = db.prepare(`SELECT id FROM users WHERE id = ? AND status = 'active'`).get(userId);
+  if (!u) return res.status(404).json({ error: 'Konto nicht gefunden' });
+  const before = membership(id, userId);
+  db.prepare(
+    `INSERT INTO community_members (community_id, user_id, role) VALUES (?, ?, ?)
+     ON CONFLICT(community_id, user_id) DO UPDATE SET role = excluded.role`
+  ).run(id, userId, role);
+  if (userId !== req.user.id && (!before || before.role !== role)) {
+    notify(userId, {
+      type: 'system',
+      title: !before ? `Du wurdest in die Community «${c.name_en || c.name_de}» aufgenommen` : `Deine Rolle in «${c.name_en || c.name_de}» wurde angepasst`,
+      body: role === 'moderator' ? 'Rolle: Moderation' : null,
+      link: `/communities/${id}`,
+    });
+  }
+  res.json({ ok: true });
+});
+
+router.delete('/:id/members/:userId', (req, res) => {
+  const id = Number(req.params.id);
+  if (!canModerate(req, id)) return res.status(403).json({ error: 'Keine Berechtigung' });
+  db.prepare('DELETE FROM community_members WHERE community_id = ? AND user_id = ?').run(id, req.params.userId);
+  res.json({ ok: true });
 });
 
 router.post('/:id/join', (req, res) => {
-  const c = db.prepare('SELECT id FROM communities WHERE id = ?').get(req.params.id);
+  const c = db.prepare('SELECT id, invite_only FROM communities WHERE id = ?').get(req.params.id);
   if (!c) return res.status(404).json({ error: 'Community nicht gefunden' });
+  if (c.invite_only && !canModerate(req, c.id))
+    return res.status(403).json({ error: 'Geschlossene Community: Aufnahme durch die Moderation' });
   db.prepare('INSERT INTO community_members (community_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING').run(
     req.params.id, req.user.id
   );
@@ -117,7 +209,7 @@ router.post('/:id/leave', (req, res) => {
 });
 
 router.post('/:id/posts', (req, res) => {
-  if (!membership(req.params.id, req.user.id) && req.user.role !== 'admin')
+  if (!membership(req.params.id, req.user.id) && !isCoordinator(req))
     return res.status(403).json({ error: 'Nur Mitglieder können posten' });
   const { body } = req.body || {};
   if (!body) return res.status(400).json({ error: 'body erforderlich' });
@@ -152,6 +244,9 @@ router.post('/sessions/:sessionId/attend', (req, res) => {
     .get(s.id, req.user.id);
   if (exists) db.prepare('DELETE FROM session_attendees WHERE session_id = ? AND user_id = ?').run(s.id, req.user.id);
   else {
+    const closed = db.prepare('SELECT invite_only FROM communities WHERE id = ?').get(s.community_id)?.invite_only;
+    if (closed && !membership(s.community_id, req.user.id) && !isCoordinator(req))
+      return res.status(403).json({ error: 'Geschlossene Community: Aufnahme durch die Moderation' });
     db.prepare('INSERT INTO community_members (community_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING').run(s.community_id, req.user.id);
     db.prepare('INSERT INTO session_attendees (session_id, user_id) VALUES (?, ?)').run(s.id, req.user.id);
   }
@@ -163,7 +258,7 @@ router.post('/sessions/:sessionId/attend', (req, res) => {
 // Moderation genehmigt und terminiert oder lehnt ab.
 router.post('/:id/session-requests', (req, res) => {
   const id = Number(req.params.id);
-  if (!membership(id, req.user.id) && req.user.role !== 'admin')
+  if (!membership(id, req.user.id) && !isCoordinator(req))
     return res.status(403).json({ error: 'Nur Mitglieder können einen Slot beantragen' });
   const { title, description, audience, preferred_date } = req.body || {};
   if (!title) return res.status(400).json({ error: 'title erforderlich' });

@@ -22,6 +22,7 @@ export function publicUser(u) {
     onboarded: !!u.onboarded_at || u.role === 'admin',
     status: u.status || 'active',
     can_view_analytics: !!u.can_view_analytics,
+    can_coordinate: u.role === 'admin' || !!u.can_coordinate,
     // Online-Status nur, wenn die Person ihn teilt (Einstellung im Profil).
     online: u.show_online === 0 ? null : isOnline(u.last_seen_at),
     last_seen_at: u.show_online === 0 ? null : u.last_seen_at ?? null,

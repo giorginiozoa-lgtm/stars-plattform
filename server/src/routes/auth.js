@@ -16,7 +16,7 @@ router.post('/register', (req, res) => {
   }
   // Admin-Konten entstehen nur ueber den Seed bzw. die Datenbank, nie per
   // Selbstregistrierung (wichtig fuer den oeffentlichen Testbetrieb).
-  if (!['entrepreneur', 'mentor'].includes(role)) {
+  if (!['entrepreneur', 'mentor', 'team'].includes(role)) {
     return res.status(400).json({ error: 'Ungültige Rolle' });
   }
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
@@ -47,7 +47,7 @@ router.post('/register', (req, res) => {
     for (const a of db.prepare(`SELECT id FROM users WHERE role = 'admin'`).all()) {
       notify(a.id, {
         type: 'system', title: 'Neue Registrierung zur Freigabe',
-        body: `${name} (${role === 'mentor' ? 'Expert:in' : 'Entrepreneur:in'})`, link: `/registrations?focus=${user.id}`,
+        body: `${name} (${role === 'mentor' ? 'Expert:in' : role === 'team' ? 'Projektteam' : 'Entrepreneur:in'})`, link: `/registrations?focus=${user.id}`,
       });
     }
     return res.status(202).json({ pending: true, message: statusMessage('pending') });
