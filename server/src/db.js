@@ -463,6 +463,19 @@ export function initSchema() {
   );
   CREATE INDEX IF NOT EXISTS idx_custom_case     ON case_custom_steps(case_id);
 
+  -- Passwort zuruecksetzen: einmalige, befristete Links. Gespeichert wird nur
+  -- der SHA-256-Hash des Tokens, nie das Token selbst.
+  CREATE TABLE IF NOT EXISTS password_resets (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash  TEXT NOT NULL UNIQUE,
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT,
+    created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_pwreset_user    ON password_resets(user_id);
+
   CREATE INDEX IF NOT EXISTS idx_intro_req       ON intro_requests(requester_id);
   CREATE INDEX IF NOT EXISTS idx_intro_supp      ON intro_requests(supporter_id);
   CREATE INDEX IF NOT EXISTS idx_feedback_user   ON feedback(user_id);
@@ -517,6 +530,12 @@ export function initSchema() {
   addColumnIfMissing('cases', 'skipped_steps', 'TEXT');                      // kommagetrennt, z.B. 'agreement'
   addColumnIfMissing('communities', 'invite_only', 'INTEGER NOT NULL DEFAULT 0');
   extendUserRoles();
+  // Dez. 2026: Das Projektteam erhaelt das Koordinationsrecht automatisch
+  // (vorher nur einzeln durch die Administration). Einmalig fuer bestehende Konten.
+  if (!getMeta('team_coordinates_2026_12')) {
+    db.exec(`UPDATE users SET can_coordinate = 1 WHERE role = 'team'`);
+    setMeta('team_coordinates_2026_12', '1');
+  }
   ensureGeneralForum();
   extendSessionFormats();
   renameDemoPersona();

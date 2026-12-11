@@ -1553,7 +1553,7 @@ on('POST', '/auth/register', false, ({ body }) => {
     languages: Array.isArray(languages) ? languages.join(',') : languages || 'en',
     avatar_seed: name, support_roles: null, capacity_hours: null, available: 1, offers_peer_support: 0, created_at: now(),
     status: 'pending', signup_note: signup_note ? String(signup_note).slice(0, 1000) : null, reviewed_at: null,
-    onboarded_at: null,
+    onboarded_at: null, can_coordinate: role === 'team' ? 1 : 0,
   };
   S.users.push(user);
   // Neue Registrierungen muessen von stars freigegeben werden.
@@ -1569,6 +1569,35 @@ on('POST', '/auth/login', false, ({ body }) => {
   if (!user || user.password_hash !== (password || '')) throw new HttpError(401, 'E-Mail oder Passwort falsch');
   if ((user.status || 'active') !== 'active') throw new HttpError(403, statusMessage(user.status), { code: user.status });
   return { token: signToken(user), user: publicUser(user) };
+});
+
+// Passwort zuruecksetzen. In der Demo gibt es keinen E-Mail-Versand: Der Link
+// entsteht unter «Registrierungen» (Token = demo-<Konto-ID>).
+const resetUser = (token: unknown) => {
+  const m = /^demo-(\d+)$/.exec(String(token || ''));
+  const u = m ? findUser(Number(m[1])) : null;
+  return u && u.status !== 'rejected' ? u : null;
+};
+on('POST', '/auth/forgot', false, ({ body }) => {
+  if (!body?.email) throw new HttpError(400, 'email erforderlich');
+  return { ok: true, mail: false };
+});
+on('GET', '/auth/reset/:token', false, ({ params }) => ({ valid: !!resetUser(params.token) }));
+on('POST', '/auth/reset', false, ({ body }) => {
+  const { token, password } = body || {};
+  if (typeof password !== 'string' || password.length < 8) throw new HttpError(400, 'Das Passwort muss mindestens 8 Zeichen lang sein.', { code: 'too_short' });
+  const u = resetUser(token);
+  if (!u) throw new HttpError(400, 'Dieser Link ist ungültig oder abgelaufen. Bitte fordere einen neuen an.', { code: 'invalid_token' });
+  u.password_hash = password;
+  return { ok: true };
+});
+on('POST', '/auth/me/password', true, ({ user, body }) => {
+  const { current, password } = body || {};
+  if (typeof password !== 'string' || password.length < 8) throw new HttpError(400, 'Das Passwort muss mindestens 8 Zeichen lang sein.', { code: 'too_short' });
+  const u = findUser(user!.id);
+  if (!u || u.password_hash !== String(current || '')) throw new HttpError(400, 'Das bisherige Passwort ist falsch.', { code: 'wrong_password' });
+  u.password_hash = password;
+  return { ok: true };
 });
 
 on('GET', '/auth/me', true, ({ user }) => {
@@ -3568,7 +3597,11 @@ on('POST', '/users/:id/status', true, ({ params, body, user }) => {
   if (u.role === 'admin') throw new HttpError(400, 'Admin-Konten können hier nicht geändert werden');
   const before = u.status || 'active';
   u.status = status;
-  if (['entrepreneur', 'mentor', 'team'].includes(role)) u.role = role;
+  if (['entrepreneur', 'mentor', 'team'].includes(role) && role !== u.role) {
+    // Das Koordinationsrecht folgt der Rolle «Projektteam».
+    if (role === 'team' || u.role === 'team') u.can_coordinate = role === 'team' ? 1 : 0;
+    u.role = role;
+  }
   u.reviewed_at = now();
   if (status === 'active' && before !== 'active') {
     notify(u.id, { type: 'system', title: 'Welcome to stars!', body: 'Your account has been approved. Join a community to get started.', link: '/communities' });
@@ -3588,6 +3621,15 @@ on('POST', '/users/:id/analytics', true, ({ params, body, user }) => {
     notify(u.id, { type: 'system', title: 'Access to the KPI dashboard', body: 'stars has given you read access to the KPI dashboard.', link: '/analytics' });
   }
   return { ok: true };
+});
+
+on('POST', '/users/:id/reset-link', true, ({ params, user }) => {
+  if (user!.role !== 'admin') throw new HttpError(403, 'Keine Berechtigung');
+  const u = findUser(Number(params.id));
+  if (!u) throw new HttpError(404, 'Konto nicht gefunden');
+  if (u.role === 'admin') throw new HttpError(400, 'Admin-Konten können hier nicht geändert werden');
+  if (u.status === 'rejected') throw new HttpError(400, 'Das Konto ist gesperrt');
+  return { url: `${location.origin}${location.pathname}?reset=demo-${u.id}`, hours: 24 };
 });
 
 on('POST', '/users/:id/coordinate', true, ({ params, body, user }) => {

@@ -32,6 +32,15 @@ export default function Registrations() {
   const [users, setUsers] = useState<Account[] | null>(null);
   const [roles, setRoles] = useState<Record<number, Role>>({});
   const [filter, setFilter] = useState('');
+  const [link, setLink] = useState<{ id: number; url: string; copied: boolean } | null>(null);
+
+  // Link zum Zuruecksetzen des Passworts erzeugen, falls die Person keine E-Mail erhaelt.
+  async function resetLink(u: Account) {
+    const r = await api.post<{ url: string }>(`/users/${u.id}/reset-link`);
+    let copied = false;
+    try { await navigator.clipboard.writeText(r.url); copied = true; } catch { /* Link wird angezeigt */ }
+    setLink({ id: u.id, url: r.url, copied });
+  }
 
   const load = async () => setUsers((await api.get<{ users: Account[] }>('/users')).users);
   useEffect(() => { load(); }, []);
@@ -119,11 +128,23 @@ export default function Registrations() {
             {u.status === 'active'
               ? <button className="btn-ghost btn-sm" onClick={() => setStatus(u, 'rejected')}>{tx('Sperren', 'Block')}</button>
               : <button className="btn-outline btn-sm" onClick={() => setStatus(u, 'active')}>{tx('Freigeben', 'Approve')}</button>}
+            {u.status !== 'rejected' && (
+              <button className="icon-btn" title={tx('Link zum Zurücksetzen des Passworts erzeugen', 'Create a password reset link')}
+                aria-label={tx('Link zum Zurücksetzen des Passworts erzeugen', 'Create a password reset link')} onClick={() => resetLink(u)}>🔑</button>
+            )}
             <button className="icon-btn" title={tx('Konto löschen', 'Delete account')} aria-label={tx('Konto löschen', 'Delete account')}
               onClick={async () => {
                 if (!window.confirm(`${tx('Konto und alle Inhalte dieser Person endgültig löschen?', 'Permanently delete this account and all of this person’s content?')}\n${u.name} (${u.email})`)) return;
                 await api.del(`/users/${u.id}`); load();
               }}>🗑</button>
+            {link?.id === u.id && (
+              <div className="notice" style={{ flexBasis: '100%' }}>
+                <b>{tx('Link zum Zurücksetzen des Passworts', 'Password reset link')}</b>{link.copied ? ` – ${tx('in die Zwischenablage kopiert', 'copied to the clipboard')}` : ''}<br />
+                {tx('24 Stunden gültig, einmal verwendbar. Gib ihn nur dieser Person weiter (z. B. per E-Mail oder WhatsApp).',
+                  'Valid for 24 hours, usable once. Pass it on to this person only (e.g. by email or WhatsApp).')}
+                <input readOnly value={link.url} onFocus={(e) => e.target.select()} style={{ marginTop: '.4rem' }} />
+              </div>
+            )}
           </div>
         ))}
       </div>

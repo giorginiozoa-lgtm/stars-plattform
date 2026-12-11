@@ -64,7 +64,7 @@ export function savePrefs(userId, input) {
 }
 
 // --- Versand ------------------------------------------------------------------
-const APP_URL = (process.env.APP_URL || 'https://plattform.the-stars.ch').replace(/\/$/, '');
+export const APP_URL = (process.env.APP_URL || 'https://plattform.the-stars.ch').replace(/\/$/, '');
 export const mailConfigured = !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 
 let transport = null;
@@ -104,6 +104,31 @@ export async function sendMail(to, subject, items) {
     <p style="font-size:12px;color:#888;margin-top:24px">Du erhältst diese E-Mail, weil du E-Mail-Benachrichtigungen auf der stars-Plattform aktiviert hast.
     <a href="${esc(APP_URL)}/profile#notifications" style="color:#888">Einstellungen ändern / Change settings</a></p></div>`;
   await t.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, text, html });
+  return true;
+}
+
+// E-Mail mit dem Link zum Zuruecksetzen des Passworts. Wird sofort verschickt
+// (kein Sweeper) und haengt nicht von den Benachrichtigungs-Einstellungen ab.
+export async function sendPasswordResetMail(to, name, url, minutes) {
+  const t = getTransport();
+  if (!t || !deliverable(to)) return false;
+  const text = [
+    `Hello ${name},`,
+    '',
+    'You asked to reset your password for the stars platform. Open this link to choose a new password:',
+    url,
+    '',
+    `The link is valid for ${minutes} minutes and can be used once.`,
+    'If you did not ask for this, you can ignore this email. Your password stays unchanged.',
+  ].join('\n');
+  const html = `<div style="font-family:Arial,sans-serif;max-width:560px;color:#0e2a47">
+    <p style="font-size:18px;font-weight:bold;margin:0 0 12px">★ stars</p>
+    <p>Hello ${esc(name)},</p>
+    <p>You asked to reset your password for the stars platform.</p>
+    <p><a href="${esc(url)}" style="display:inline-block;background:#d81e05;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">Choose a new password</a></p>
+    <p style="color:#555">The link is valid for ${minutes} minutes and can be used once. If the button does not work, copy this address into your browser:<br>${esc(url)}</p>
+    <p style="font-size:12px;color:#888;margin-top:24px">If you did not ask for this, you can ignore this email. Your password stays unchanged.</p></div>`;
+  await t.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject: 'stars: reset your password', text, html });
   return true;
 }
 

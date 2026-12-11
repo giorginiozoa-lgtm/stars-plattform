@@ -197,9 +197,18 @@ function Layout() {
 }
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const { user, loading, logout } = useAuth();
+  // Link «Passwort zuruecksetzen» aus der E-Mail: /?reset=<token>. Hat Vorrang
+  // vor einer bestehenden Anmeldung (danach neu anmelden).
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('reset'));
+  useEffect(() => { if (resetToken && user) logout(); }, [resetToken, user]);
   if (loading) return <Spinner />;
-  if (!user) return <AuthScreen />;
+  if (resetToken || !user) {
+    return <AuthScreen resetToken={resetToken} onResetDone={() => {
+      window.history.replaceState(null, '', window.location.pathname);
+      setResetToken(null);
+    }} />;
+  }
   // Neue Konten starten mit dem Onboarding (ohne Navigation, damit es kurz bleibt).
   if (!user.onboarded) return <div className="content onboarding-only"><Onboarding /></div>;
   return <Layout />;

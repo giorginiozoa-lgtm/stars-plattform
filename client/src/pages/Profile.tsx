@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useI18n, lx, trx } from '../i18n';
 import { Avatar, Spinner } from '../components';
@@ -204,7 +204,56 @@ export default function Profile() {
       </div>
 
       <NotificationSettings />
+      <PasswordSettings />
     </div>
+  );
+}
+
+// Eigenes Passwort aendern (mit dem bisherigen Passwort).
+function PasswordSettings() {
+  useI18n();
+  const tx = trx;
+  const [f, setF] = useState({ current: '', password: '', repeat: '' });
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    if (f.password.length < 8) return setMsg({ ok: false, text: tx('Das Passwort muss mindestens 8 Zeichen lang sein.', 'The password must be at least 8 characters long.') });
+    if (f.password !== f.repeat) return setMsg({ ok: false, text: tx('Die beiden Passwörter stimmen nicht überein.', 'The two passwords do not match.') });
+    try {
+      await api.post('/auth/me/password', { current: f.current, password: f.password });
+      setF({ current: '', password: '', repeat: '' });
+      setMsg({ ok: true, text: tx('Dein Passwort ist geändert.', 'Your password has been changed.') });
+    } catch (err) {
+      const wrong = err instanceof ApiError && err.data?.code === 'wrong_password';
+      setMsg({ ok: false, text: wrong ? tx('Das bisherige Passwort ist falsch.', 'The current password is incorrect.') : err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  return (
+    <form className="card mt" id="password" onSubmit={submit}>
+      <h3>{tx('Passwort ändern', 'Change password')}</h3>
+      <div className="field">
+        <label>{tx('Bisheriges Passwort', 'Current password')}</label>
+        <input type="password" value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} required autoComplete="current-password" />
+      </div>
+      <div className="row">
+        <div className="field">
+          <label>{tx('Neues Passwort', 'New password')}</label>
+          <input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required minLength={8} autoComplete="new-password" />
+          <small className="muted">{tx('Mindestens 8 Zeichen.', 'At least 8 characters.')}</small>
+        </div>
+        <div className="field">
+          <label>{tx('Neues Passwort wiederholen', 'Repeat new password')}</label>
+          <input type="password" value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value })} required autoComplete="new-password" />
+        </div>
+      </div>
+      <button className="btn-gold" type="submit">{tx('Passwort speichern', 'Save password')}</button>
+      {msg && (msg.ok
+        ? <span className="badge badge-resolved" style={{ marginLeft: '.6rem' }}>{msg.text}</span>
+        : <div className="error">{msg.text}</div>)}
+    </form>
   );
 }
 

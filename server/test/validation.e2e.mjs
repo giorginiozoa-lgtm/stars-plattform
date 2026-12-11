@@ -36,7 +36,15 @@ r = await call(admin, 'GET', '/mentors');
 check('Projektteam erscheint nicht im Verzeichnis der Expert:innen', !JSON.stringify(r.data).includes('BCP Student'));
 
 r = await call(team, 'GET', '/journey/eems');
+check('Projektteam hat das Koordinationsrecht automatisch', r.status === 200);
+r = await call(admin, 'POST', `/users/${teamId}/coordinate`, { enabled: false });
+r = await call(team, 'GET', '/journey/eems');
 check('Ohne Koordinationsrecht kein Zugriff auf die Fallführung', r.status === 403);
+r = await call(admin, 'POST', `/users/${teamId}/status`, { status: 'active', role: 'mentor' });
+r = await call(admin, 'POST', `/users/${teamId}/status`, { status: 'active', role: 'team' });
+r = await call(team, 'GET', '/journey/eems');
+check('Rollenwechsel zum Projektteam erteilt das Koordinationsrecht', r.status === 200);
+r = await call(admin, 'POST', `/users/${teamId}/coordinate`, { enabled: false });
 r = await call(admin, 'POST', `/users/${teamId}/coordinate`, { enabled: true });
 check('Admin erteilt Koordinationsrecht', r.status === 200);
 r = await call(team, 'GET', '/auth/me');

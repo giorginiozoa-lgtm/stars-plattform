@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { db, withTx } from '../db.js';
 import { authRequired, requireRole } from '../auth.js';
 import { notify } from '../helpers.js';
+import { createResetLink } from './auth.js';
 
 const router = Router();
 router.use(authRequired, requireRole('admin'));
@@ -29,6 +30,12 @@ router.post('/:id/status', (req, res) => {
   if (u.role === 'admin') return res.status(400).json({ error: 'Admin-Konten können hier nicht geändert werden' });
   const newRole = ['entrepreneur', 'mentor', 'team'].includes(role) ? role : u.role;
   db.prepare(`UPDATE users SET status = ?, role = ?, reviewed_at = datetime('now') WHERE id = ?`).run(status, newRole, u.id);
+  // Das Koordinationsrecht folgt der Rolle «Projektteam»: Wer sie erhaelt,
+  // bekommt das Recht; wer sie verliert, verliert es. Fuer einzelne Konten
+  // laesst es sich danach unter /:id/coordinate erteilen oder entziehen.
+  if (newRole !== u.role && (newRole === 'team' || u.role === 'team')) {
+    db.prepare('UPDATE users SET can_coordinate = ? WHERE id = ?').run(newRole === 'team' ? 1 : 0, u.id);
+  }
   if (status === 'active' && u.status !== 'active') {
     notify(u.id, {
       type: 'system', title: 'Welcome to stars!',
@@ -63,6 +70,17 @@ router.post('/:id/coordinate', (req, res) => {
     notify(u.id, { type: 'system', title: 'Coordination right granted', body: 'You can now run Support Journeys and manage communities.', link: '/journey' });
   }
   res.json({ ok: true });
+});
+
+// Link zum Zuruecksetzen des Passworts erzeugen (24 Stunden gueltig). Fuer den
+// Fall, dass die Person keine E-Mail erhaelt: Die Administration gibt den Link
+// auf einem anderen Weg weiter. Das Passwort selbst sieht sie dabei nie.
+router.post('/:id/reset-link', (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Konto nicht gefunden' });
+  if (u.role === 'admin') return res.status(400).json({ error: 'Admin-Konten können hier nicht geändert werden' });
+  if (u.status === 'rejected') return res.status(400).json({ error: 'Das Konto ist gesperrt' });
+  res.json({ url: createResetLink(u.id, 24 * 60, req.user.id), hours: 24 });
 });
 
 // Konto endgueltig loeschen (z.B. Testkonten). Eigene Inhalte der Person

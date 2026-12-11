@@ -189,6 +189,15 @@ Kategorien sie E-Mails erhält. Wer online ist oder die Benachrichtigung schon
 gelesen hat, bekommt keine E-Mail. Mehrere Benachrichtigungen werden pro Minute
 zu einer E-Mail gebündelt. Im Profil lässt sich eine Test-E-Mail auslösen.
 
+**Passwort zurücksetzen**: Auf der Anmeldeseite führt «Passwort vergessen?» zu
+einem einmaligen Link per E-Mail (60 Minuten gültig, höchstens drei Anfragen pro
+Stunde). Dafür müssen die `SMTP_…`-Werte oben gesetzt sein. Ohne E-Mail-Versand
+erhält die Administration stattdessen eine Benachrichtigung und erzeugt unter
+«Registrierungen» (Schlüssel-Symbol) einen Link, der 24 Stunden gilt und den sie
+der Person selbst weitergibt. Angemeldete ändern ihr Passwort im Profil. Das
+Admin-Passwort bestimmt weiterhin `ADMIN_PASSWORD` (wird bei jedem Start gesetzt).
+Test: `server/test/password.e2e.mjs`.
+
 **Übersetzung von Beiträgen** (optional): Forenbeiträge, Kommentare,
 Community-Posts, Expertenfragen und empfangene Nachrichten haben einen Knopf
 «🌐 Übersetzen» (Zielsprache = eingestellte Sprache der lesenden Person). Mit
